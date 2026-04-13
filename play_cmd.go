@@ -45,7 +45,7 @@ func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if board.NextPlayer() == PlayerTwo {
 			controller = two
 		}
-		column, err := selectMoveWithProgress(context.Background(), controller, board, progress, "search")
+		column, err := controller.selectMove(context.Background(), board, progress, "search")
 		if err != nil {
 			return err
 		}

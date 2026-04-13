@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+python3 - "$@" <<'PY'
+import math
+import re
+import sys
+from pathlib import Path
+
+files = [Path(arg) for arg in sys.argv[1:]] or sorted(Path(".").glob("*.go"))
+
+func_start = re.compile(r'^\s*func\s+(?:\([^)]+\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(')
+branch_tokens = re.compile(r'\b(if|switch|for|select)\b')
+
+def line_depth(line, depth):
+    opens = line.count("{")
+    closes = line.count("}")
+    return depth + opens - closes
+
+def param_count(signature):
+    inside = signature[signature.find("(")+1:signature.rfind(")")]
+    if not inside.strip():
+        return 0
+    count = 1
+    nesting = 0
+    for ch in inside:
+        if ch in "([{":
+            nesting += 1
+        elif ch in ")]}":
+            nesting -= 1
+        elif ch == "," and nesting == 0:
+            count += 1
+    return count
+
+totals = {
+    "files": 0,
+    "loc": 0,
+    "funcs": 0,
+    "branches": 0,
+    "max_func_loc": 0,
+    "funcs_over_40": 0,
+    "funcs_over_60": 0,
+    "max_depth": 0,
+}
+
+print("FILE METRICS")
+for path in files:
+    text = path.read_text().splitlines()
+    loc = len(text)
+    funcs = []
+    i = 0
+    while i < len(text):
+        line = text[i]
+        m = func_start.match(line)
+        if not m:
+            i += 1
+            continue
+
+        signature = line
+        j = i
+        while "{" not in signature and j + 1 < len(text):
+            j += 1
+            signature += text[j]
+
+        depth = 0
+        max_depth = 0
+        branches = 0
+        k = i
+        seen_open = False
+        while k < len(text):
+            current = text[k]
+            if branch_tokens.search(current):
+                branches += len(branch_tokens.findall(current))
+            depth = line_depth(current, depth)
+            if "{" in current:
+                seen_open = True
+            if seen_open:
+                max_depth = max(max_depth, depth)
+            if seen_open and depth <= 0:
+                break
+            k += 1
+
+        func_loc = k - i + 1
+        funcs.append({
+            "name": m.group(1),
+            "loc": func_loc,
+            "branches": branches,
+            "depth": max(0, max_depth - 1),
+            "params": param_count(signature),
+        })
+        i = k + 1
+
+    max_func_loc = max((f["loc"] for f in funcs), default=0)
+    max_depth = max((f["depth"] for f in funcs), default=0)
+    branches = sum(f["branches"] for f in funcs)
+    funcs_over_40 = sum(1 for f in funcs if f["loc"] > 40)
+    funcs_over_60 = sum(1 for f in funcs if f["loc"] > 60)
+
+    totals["files"] += 1
+    totals["loc"] += loc
+    totals["funcs"] += len(funcs)
+    totals["branches"] += branches
+    totals["max_func_loc"] = max(totals["max_func_loc"], max_func_loc)
+    totals["funcs_over_40"] += funcs_over_40
+    totals["funcs_over_60"] += funcs_over_60
+    totals["max_depth"] = max(totals["max_depth"], max_depth)
+
+    print(
+        f"{path.name}: loc={loc} funcs={len(funcs)} branches={branches} "
+        f"max_func_loc={max_func_loc} funcs_over_40={funcs_over_40} "
+        f"funcs_over_60={funcs_over_60} max_depth={max_depth}"
+    )
+
+print("\nTOP FUNCTIONS")
+all_funcs = []
+for path in files:
+    text = path.read_text().splitlines()
+    i = 0
+    while i < len(text):
+        line = text[i]
+        m = func_start.match(line)
+        if not m:
+            i += 1
+            continue
+        signature = line
+        j = i
+        while "{" not in signature and j + 1 < len(text):
+            j += 1
+            signature += text[j]
+        depth = 0
+        max_depth = 0
+        branches = 0
+        k = i
+        seen_open = False
+        while k < len(text):
+            current = text[k]
+            if branch_tokens.search(current):
+                branches += len(branch_tokens.findall(current))
+            depth = line_depth(current, depth)
+            if "{" in current:
+                seen_open = True
+            if seen_open:
+                max_depth = max(max_depth, depth)
+            if seen_open and depth <= 0:
+                break
+            k += 1
+        all_funcs.append((
+            k - i + 1,
+            branches,
+            max(0, max_depth - 1),
+            param_count(signature),
+            path.name,
+            m.group(1),
+        ))
+        i = k + 1
+
+for loc, branches, depth, params, filename, name in sorted(all_funcs, reverse=True)[:12]:
+    print(f"{filename}:{name} loc={loc} branches={branches} depth={depth} params={params}")
+
+print("\nTOTALS")
+print(
+    f"files={totals['files']} loc={totals['loc']} funcs={totals['funcs']} "
+    f"branches={totals['branches']} max_func_loc={totals['max_func_loc']} "
+    f"funcs_over_40={totals['funcs_over_40']} funcs_over_60={totals['funcs_over_60']} "
+    f"max_depth={totals['max_depth']}"
+)
+PY

@@ -116,50 +116,14 @@ func TestCLIWorkflowAndHelp(t *testing.T) {
 	tempDir := t.TempDir()
 	replayPath := filepath.Join(tempDir, "selfplay.jsonl")
 	modelPath := filepath.Join(tempDir, "model.json")
-
-	var output bytes.Buffer
-	if err := run([]string{"help"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("help error = %v", err)
-	}
-	if !strings.Contains(output.String(), "Commands:") {
-		t.Fatalf("unexpected help output %q", output.String())
-	}
-
-	output.Reset()
-	if err := run([]string{"selfplay", "-out", replayPath, "-games", "2", "-simulations", "4", "-seed", "1"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("selfplay error = %v", err)
-	}
-	if !strings.Contains(output.String(), "selfplay:") {
-		t.Fatalf("expected startup/progress output, got %q", output.String())
-	}
-	output.Reset()
-	if err := run([]string{"train", "-replay", replayPath, "-out", modelPath, "-epochs", "1", "-hidden", "16", "-seed", "1"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("train error = %v", err)
-	}
-	if !strings.Contains(output.String(), "train:") || !strings.Contains(output.String(), "policy_loss=") {
-		t.Fatalf("expected train progress output, got %q", output.String())
-	}
-	output.Reset()
-	if err := run([]string{"predict", "-model", modelPath, "-moves", "3,3,2"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("predict error = %v", err)
-	}
-	if !strings.Contains(output.String(), "value=") {
-		t.Fatalf("unexpected predict output %q", output.String())
-	}
-	output.Reset()
-	if err := run([]string{"eval", "-player1", "mcts", "-player2", "random", "-model1", modelPath, "-games", "2", "-simulations", "4"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("eval error = %v", err)
-	}
-	if !strings.Contains(output.String(), "games=2") {
-		t.Fatalf("unexpected eval output %q", output.String())
-	}
-	output.Reset()
-	if err := run([]string{"play", "-player1", "random", "-player2", "random", "-seed", "1"}, strings.NewReader(""), &output, &output); err != nil {
-		t.Fatalf("play error = %v", err)
-	}
-	if !strings.Contains(output.String(), "result=") {
-		t.Fatalf("unexpected play output %q", output.String())
-	}
+	assertContains(t, runCLI(t, "", "help"), "Commands:")
+	assertContains(t, runCLI(t, "", "selfplay", "-out", replayPath, "-games", "2", "-simulations", "4", "-seed", "1"), "selfplay:")
+	trainOutput := runCLI(t, "", "train", "-replay", replayPath, "-out", modelPath, "-epochs", "1", "-hidden", "16", "-seed", "1")
+	assertContains(t, trainOutput, "train:")
+	assertContains(t, trainOutput, "policy_loss=")
+	assertContains(t, runCLI(t, "", "predict", "-model", modelPath, "-moves", "3,3,2"), "value=")
+	assertContains(t, runCLI(t, "", "eval", "-player1", "mcts", "-player2", "random", "-model1", modelPath, "-games", "2", "-simulations", "4"), "games=2")
+	assertContains(t, runCLI(t, "", "play", "-player1", "random", "-player2", "random", "-seed", "1"), "result=")
 }
 
 func TestQuietModeSuppressesPeriodicProgress(t *testing.T) {
@@ -179,8 +143,7 @@ func TestQuietModeSuppressesPeriodicProgress(t *testing.T) {
 }
 
 func TestCLITrainMissingReplay(t *testing.T) {
-	var output bytes.Buffer
-	err := run([]string{"train", "-replay", filepath.Join(t.TempDir(), "missing.jsonl")}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "train", "-replay", filepath.Join(t.TempDir(), "missing.jsonl"))
 	if err == nil {
 		t.Fatalf("expected missing replay error")
 	}
@@ -197,24 +160,21 @@ func TestCLIRejectsInvalidHiddenSizes(t *testing.T) {
 		t.Fatalf("WriteTrainingSamplesFile error = %v", err)
 	}
 
-	var output bytes.Buffer
-	err := run([]string{"train", "-replay", replayPath, "-hidden", "64,bad"}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "train", "-replay", replayPath, "-hidden", "64,bad")
 	if err == nil || !strings.Contains(err.Error(), "invalid -hidden value") {
 		t.Fatalf("expected invalid hidden-size error, got %v", err)
 	}
 }
 
 func TestCLIRejectsUnknownController(t *testing.T) {
-	var output bytes.Buffer
-	err := run([]string{"eval", "-player1", "bogus"}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "eval", "-player1", "bogus")
 	if err == nil || !strings.Contains(err.Error(), "unknown controller") {
 		t.Fatalf("expected unknown controller error, got %v", err)
 	}
 }
 
 func TestCLIModelControllerRequiresModel(t *testing.T) {
-	var output bytes.Buffer
-	err := run([]string{"play", "-player1", "model", "-player2", "random"}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "play", "-player1", "model", "-player2", "random")
 	if err == nil || !strings.Contains(err.Error(), "requires -model") {
 		t.Fatalf("expected missing model error, got %v", err)
 	}
@@ -226,8 +186,7 @@ func TestCLIMalformedReplayFails(t *testing.T) {
 		t.Fatalf("WriteFile error = %v", err)
 	}
 
-	var output bytes.Buffer
-	err := run([]string{"train", "-replay", replayPath}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "train", "-replay", replayPath)
 	if err == nil {
 		t.Fatalf("expected malformed replay error")
 	}
@@ -240,8 +199,7 @@ func TestCLIMalformedMovesFail(t *testing.T) {
 		t.Fatalf("SaveDenseModel error = %v", err)
 	}
 
-	var output bytes.Buffer
-	err := run([]string{"predict", "-model", modelPath, "-moves", "3,nope"}, strings.NewReader(""), &output, &output)
+	err := runCLIError("", "predict", "-model", modelPath, "-moves", "3,nope")
 	if err == nil || !strings.Contains(err.Error(), "invalid move token 2") {
 		t.Fatalf("expected malformed moves error, got %v", err)
 	}
@@ -268,4 +226,25 @@ func TestProgressMaybeHonorsInterval(t *testing.T) {
 
 func bufioReader(input string) *bufio.Reader {
 	return bufio.NewReader(strings.NewReader(input))
+}
+
+func runCLI(t *testing.T, input string, args ...string) string {
+	t.Helper()
+	var output bytes.Buffer
+	if err := run(args, strings.NewReader(input), &output, &output); err != nil {
+		t.Fatalf("%s error = %v", strings.Join(args, " "), err)
+	}
+	return output.String()
+}
+
+func runCLIError(input string, args ...string) error {
+	var output bytes.Buffer
+	return run(args, strings.NewReader(input), &output, &output)
+}
+
+func assertContains(t *testing.T, output, want string) {
+	t.Helper()
+	if !strings.Contains(output, want) {
+		t.Fatalf("expected %q in output %q", want, output)
+	}
 }

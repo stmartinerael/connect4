@@ -176,33 +176,12 @@ func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	if err := m.Validate(); err != nil {
 		return ModelOutput{}, err
 	}
-	if len(encoded.Data) != m.InputSize {
-		return ModelOutput{}, ErrInvalidInputShape
+	values, err := encodedFloats(encoded, m.InputSize)
+	if err != nil {
+		return ModelOutput{}, err
 	}
-
-	values := make([]float64, len(encoded.Data))
-	for i, value := range encoded.Data {
-		values[i] = float64(value)
-	}
-
-	for _, layer := range m.Layers {
-		next := make([]float64, len(layer.Bias))
-		for neuron := range layer.Bias {
-			sum := layer.Bias[neuron]
-			for column, weight := range layer.Weights[neuron] {
-				sum += values[column] * weight
-			}
-			next[neuron] = applyActivation(sum, layer.Activation)
-		}
-		values = next
-	}
-
-	var logits [Columns]float64
-	copy(logits[:], values[:Columns])
-	return ModelOutput{
-		Policy: softmax(logits),
-		Value:  math.Tanh(values[Columns]),
-	}, nil
+	_, outputs := forwardDenseModel(m, values)
+	return decodeModelOutput(outputs[len(outputs)-1]), nil
 }
 
 // predictBoard handles both model-backed and uniform fallback prediction.
@@ -227,6 +206,28 @@ func predictBoard(model *DenseModel, board Board, perspective Player) (ModelOutp
 	}
 
 	return model.Predict(encodeBoard(board, perspective))
+}
+
+// encodedFloats converts one encoded state into the float slice used by the model.
+func encodedFloats(encoded EncodedState, inputSize int) ([]float64, error) {
+	if len(encoded.Data) != inputSize {
+		return nil, ErrInvalidInputShape
+	}
+	values := make([]float64, len(encoded.Data))
+	for i, value := range encoded.Data {
+		values[i] = float64(value)
+	}
+	return values, nil
+}
+
+// decodeModelOutput turns the final dense layer into policy and value outputs.
+func decodeModelOutput(values []float64) ModelOutput {
+	var logits [Columns]float64
+	copy(logits[:], values[:Columns])
+	return ModelOutput{
+		Policy: softmax(logits),
+		Value:  math.Tanh(values[Columns]),
+	}
 }
 
 // isSupportedActivation reports whether one activation name is understood.

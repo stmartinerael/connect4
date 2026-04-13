@@ -21,15 +21,6 @@ type EpochMetrics struct {
 	Samples    int
 }
 
-// defaultTrainConfig returns the standard training defaults.
-func defaultTrainConfig() TrainConfig {
-	return TrainConfig{
-		Epochs:       5,
-		LearningRate: 0.05,
-		Random:       rand.New(rand.NewSource(1)),
-	}
-}
-
 // normalized fills in any unset training defaults.
 func (c TrainConfig) normalized() TrainConfig {
 	out := c
@@ -98,28 +89,21 @@ func trainModel(ctx context.Context, model *DenseModel, samples []TrainingSample
 
 // trainSample performs one SGD update and reports the pre-update losses.
 func trainSample(model *DenseModel, sample TrainingSample, learningRate float64) (float64, float64, error) {
-	if len(sample.State.Data) != model.InputSize {
-		return 0, 0, ErrInvalidInputShape
-	}
-
-	input := make([]float64, len(sample.State.Data))
-	for i, value := range sample.State.Data {
-		input[i] = float64(value)
+	input, err := encodedFloats(sample.State, model.InputSize)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	// Forward pass through the network to capture layer inputs and activations.
 	layerInputs, layerOutputs := forwardDenseModel(model, input)
 
 	final := layerOutputs[len(layerOutputs)-1]
-	var logits [Columns]float64
-	copy(logits[:], final[:Columns])
-	policy := softmax(logits)
-	value := math.Tanh(final[Columns])
-	policyLoss := crossEntropyLoss(policy, sample.PolicyTarget)
-	valueLoss := squaredLoss(value, sample.Outcome)
+	output := decodeModelOutput(final)
+	policyLoss := crossEntropyLoss(output.Policy, sample.PolicyTarget)
+	valueLoss := squaredLoss(output.Value, sample.Outcome)
 
 	// Output-layer delta combines policy and value heads.
-	delta := outputDelta(final, policy, sample.PolicyTarget, value, sample.Outcome)
+	delta := outputDelta(len(final), output.Policy, sample.PolicyTarget, output.Value, sample.Outcome)
 
 	for layerIndex := len(model.Layers) - 1; layerIndex >= 0; layerIndex-- {
 		layer := &model.Layers[layerIndex]
@@ -161,8 +145,8 @@ func forwardDenseModel(model *DenseModel, input []float64) ([][]float64, [][]flo
 }
 
 // outputDelta builds the final-layer gradient for the policy and value heads.
-func outputDelta(final []float64, policy [Columns]float64, target [Columns]float64, value, outcome float64) []float64 {
-	delta := make([]float64, len(final))
+func outputDelta(size int, policy [Columns]float64, target [Columns]float64, value, outcome float64) []float64 {
+	delta := make([]float64, size)
 	for i := 0; i < Columns; i++ {
 		delta[i] = policy[i] - target[i]
 	}
