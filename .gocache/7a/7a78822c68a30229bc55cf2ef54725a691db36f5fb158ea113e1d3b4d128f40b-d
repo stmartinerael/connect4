@@ -1,8 +1,0 @@
-./board.go
-./doc.go
-./errors.go
-./game.go
-./ml.go
-./position.go
-./types.go
-./board_test.go
