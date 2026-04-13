@@ -36,4 +36,7 @@ func TestCallgraphToolGeneratesDOTAndHTML(t *testing.T) {
 	if !strings.Contains(string(htmlData), "callgraph.svg") {
 		t.Fatalf("expected HTML wrapper to reference callgraph.svg")
 	}
+	if !strings.Contains(string(htmlData), "Module map") || !strings.Contains(string(htmlData), "Focus module") {
+		t.Fatalf("expected interactive module explorer in HTML output")
+	}
 }
