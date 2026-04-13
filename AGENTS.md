@@ -11,6 +11,8 @@ Keep new files in the repo root unless there is a real need for a subpackage. Pr
 - `GOCACHE=$(pwd)/.gocache go test ./...`: run tests with a local cache when the default cache path is not writable.
 - `go run . help`: show the available commands.
 - `go run . autotrain -artifacts artifacts`: run the iterative self-play, train, and evaluation loop.
+- `make help`: show the most useful local automation targets.
+- `make callgraph`: build a static DOT, SVG, and HTML callgraph under `artifacts/callgraph/`.
 - `./doit`: run the recommended iterative training workflow.
 
 CLI commands should print a startup line right away and regular progress during longer work. Use `-quiet` only when you want the final summary.

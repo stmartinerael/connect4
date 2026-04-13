@@ -24,6 +24,12 @@ All output files go in `artifacts/`.
 
 ## Common Commands
 
+Show the helper targets:
+
+```sh
+make help
+```
+
 Generate self-play data:
 
 ```sh
@@ -40,6 +46,12 @@ Run the full iterative training loop:
 
 ```sh
 go run . autotrain -artifacts artifacts -rounds 10 -max-failed-promotions 3
+```
+
+Generate a static callgraph you can open in a browser:
+
+```sh
+make callgraph
 ```
 
 Inspect a model on one position:
@@ -80,4 +92,12 @@ Run the test suite with:
 
 ```sh
 GOCACHE=$(pwd)/.gocache go test ./...
+```
+
+Or use the helper targets:
+
+```sh
+make test
+make vet
+make coverage
 ```
