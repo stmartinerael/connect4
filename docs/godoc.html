@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>connect4 Go Doc</title>
+  <style>
+    body { font-family: sans-serif; margin: 2rem auto; max-width: 960px; line-height: 1.5; padding: 0 1rem; }
+    h1 { margin-bottom: 0.25rem; }
+    p.meta { color: #555; margin-top: 0; }
+    pre { background: #f6f8fa; padding: 1rem; overflow-x: auto; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>connect4 Go Doc</h1>
+  <p class="meta">Generated from <code>go doc -all .</code>.</p>
+  <pre>
+package connect4 // import "connect4"
+
+Package connect4 provides the core state and agent abstractions needed to build
+a Connect Four engine without committing to any user interface, networking
+stack, search algorithm, or machine learning runtime.
+
+CONSTANTS
+
+const (
+	Rows     = 6
+	Columns  = 7
+	ConnectN = 4
+)
+
+VARIABLES
+
+var (
+	ErrGameFinished   = errors.New("connect4: game already finished")
+	ErrInvalidColumn  = errors.New("connect4: invalid column")
+	ErrColumnFull     = errors.New("connect4: column is full")
+	ErrNoAgent        = errors.New("connect4: missing agent")
+	ErrNoLegalMoves   = errors.New("connect4: no legal moves available")
+	ErrIllegalMove    = errors.New("connect4: illegal move")
+	ErrAgentCancelled = errors.New("connect4: agent cancelled")
+)
+
+FUNCTIONS
+
+func OutcomeReward(perspective Player, result Result) float64
+
+TYPES
+
+type Agent interface {
+	SelectMove(ctx context.Context, view GameView) (int, error)
+}
+
+type AgentFunc func(ctx context.Context, view GameView) (int, error)
+
+func (fn AgentFunc) SelectMove(ctx context.Context, view GameView) (int, error)
+
+type Board struct {
+	// Has unexported fields.
+}
+
+func NewBoard() Board
+
+func (b *Board) Apply(column int) (Move, error)
+
+func (b Board) At(row, column int) Player
+
+func (b Board) CanPlay(column int) bool
+
+func (b Board) Clone() Board
+
+func (b Board) ColumnHeight(column int) int
+
+func (b Board) InProgress() bool
+
+func (b Board) IsTerminal() bool
+
+func (b Board) LastMove() (Move, bool)
+
+func (b Board) LegalMoveMask() [Columns]bool
+
+func (b Board) LegalMoves() []int
+
+func (b Board) MoveCount() int
+
+func (b Board) NextPlayer() Player
+
+func (b Board) Result() Result
+
+func (b Board) Winner() Player
+
+func (b Board) WithMove(column int) (Board, Move, error)
+
+type EncodedState struct {
+	Shape []int
+	Data  []float32
+}
+
+type Game struct {
+	// Has unexported fields.
+}
+
+func NewGame(playerOne Agent, playerTwo Agent) *Game
+
+func (g *Game) Board() Board
+
+func (g *Game) Play(ctx context.Context) (Result, error)
+
+func (g *Game) SetAgent(player Player, agent Agent)
+
+func (g *Game) Step(ctx context.Context) (Turn, error)
+
+func (g *Game) Turns() []Turn
+
+type GameView struct {
+	Position PositionView
+	Player   Player
+}
+
+func NewGameView(board Board) GameView
+
+type Move struct {
+	Player Player
+	Column int
+	Row    int
+	Ply    int
+}
+
+type PlaneEncoder struct{}
+
+func (PlaneEncoder) Encode(position PositionView, perspective Player) EncodedState
+
+type Player int8
+
+const (
+	NoPlayer Player = iota
+	PlayerOne
+	PlayerTwo
+)
+func (p Player) Opponent() Player
+
+func (p Player) String() string
+
+func (p Player) Valid() bool
+
+type PolicyAgent struct {
+	Evaluator PolicyEvaluator
+}
+
+func (a PolicyAgent) SelectMove(ctx context.Context, view GameView) (int, error)
+
+type PolicyEvaluation struct {
+	Policy [Columns]float64
+	Value  float64
+}
+
+type PolicyEvaluator interface {
+	Evaluate(ctx context.Context, position PositionView, perspective Player) (PolicyEvaluation, error)
+}
+
+type PositionView interface {
+	At(row, column int) Player
+	NextPlayer() Player
+	MoveCount() int
+	Result() Result
+	IsTerminal() bool
+	LegalMoveMask() [Columns]bool
+}
+    PositionView exposes the read-only game state needed by agents and ML code
+    without requiring dependence on the concrete Board representation.
+
+type Result struct {
+	Status Status
+	Winner Player
+}
+
+func (r Result) Terminal() bool
+
+type StateEncoder interface {
+	Encode(position PositionView, perspective Player) EncodedState
+}
+
+type Status int8
+
+const (
+	StatusInProgress Status = iota
+	StatusDraw
+	StatusWon
+)
+func (s Status) String() string
+
+type Transition struct {
+	Player    Player
+	Action    int
+	State     PositionView
+	NextState PositionView
+	Result    Result
+	Reward    float64
+	Done      bool
+}
+
+func BuildTransition(state Board, action int) (Transition, error)
+
+type Turn struct {
+	Move   Move
+	Result Result
+}
+
+  </pre>
+</body>
+</html>
