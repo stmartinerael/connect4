@@ -1,4 +1,4 @@
-package connect4
+package main
 
 import (
 	"context"
@@ -6,13 +6,7 @@ import (
 	"math/rand"
 )
 
-type SearchResult struct {
-	Policy [Columns]float64
-	Value  float64
-	Visits [Columns]int
-}
-
-type MCTSConfig struct {
+type SearchConfig struct {
 	Simulations        int
 	PUCT               float64
 	EnableRootNoise    bool
@@ -22,11 +16,17 @@ type MCTSConfig struct {
 	Random             *rand.Rand
 }
 
-func DefaultMCTSConfig() MCTSConfig {
-	return MCTSConfig{
+type SearchResult struct {
+	Policy [Columns]float64
+	Value  float64
+	Visits [Columns]int
+}
+
+func defaultSearchConfig() SearchConfig {
+	return SearchConfig{
 		Simulations:        128,
 		PUCT:               1.25,
-		EnableRootNoise:    true,
+		EnableRootNoise:    false,
 		RootDirichletAlpha: 0.3,
 		RootNoiseFraction:  0.25,
 		StochasticUntilPly: 10,
@@ -34,7 +34,7 @@ func DefaultMCTSConfig() MCTSConfig {
 	}
 }
 
-func (c MCTSConfig) normalized() MCTSConfig {
+func (c SearchConfig) normalized() SearchConfig {
 	out := c
 	if out.Simulations <= 0 {
 		out.Simulations = 128
@@ -57,62 +57,55 @@ func (c MCTSConfig) normalized() MCTSConfig {
 	return out
 }
 
-type MCTSAgent struct {
-	Evaluator PolicyEvaluator
-	Config    MCTSConfig
-}
-
-func (a *MCTSAgent) SelectMove(ctx context.Context, view GameView) (int, error) {
-	result, err := a.Search(ctx, boardFromPosition(view.Position))
-	if err != nil {
-		return 0, err
-	}
-	config := a.Config.normalized()
-	stochastic := view.Position.MoveCount() < config.StochasticUntilPly
-	return samplePolicy(result.Policy, view.Position.LegalMoveMask(), config.Random, stochastic)
-}
-
-func (a *MCTSAgent) Search(ctx context.Context, root Board) (SearchResult, error) {
-	if a.Evaluator == nil {
-		return SearchResult{}, ErrNoAgent
-	}
-	config := a.Config.normalized()
-
+func searchPosition(ctx context.Context, root Board, model *DenseModel, config SearchConfig) (SearchResult, error) {
+	config = config.normalized()
 	if root.IsTerminal() {
 		return SearchResult{
-			Value: OutcomeReward(root.NextPlayer(), root.Result()),
+			Value: outcomeValue(root.NextPlayer(), root.Result()),
 		}, nil
 	}
 
-	rootNode := &mctsNode{state: root}
+	node := &searchNode{state: root}
 	for i := 0; i < config.Simulations; i++ {
 		if err := ctx.Err(); err != nil {
 			return SearchResult{}, err
 		}
-		if _, err := a.simulate(ctx, rootNode, true, config); err != nil {
+		if _, err := simulate(ctx, node, model, config, true); err != nil {
 			return SearchResult{}, err
 		}
 	}
 
-	return rootNode.searchResult(), nil
+	return node.result(), nil
 }
 
-func (a *MCTSAgent) simulate(ctx context.Context, node *mctsNode, isRoot bool, config MCTSConfig) (float64, error) {
+type searchNode struct {
+	state        Board
+	expanded     bool
+	priors       [Columns]float64
+	edgeVisits   [Columns]int
+	edgeValueSum [Columns]float64
+	children     [Columns]*searchNode
+	totalVisits  int
+}
+
+func simulate(ctx context.Context, node *searchNode, model *DenseModel, config SearchConfig, isRoot bool) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-
 	if node.state.IsTerminal() {
-		return OutcomeReward(node.state.NextPlayer(), node.state.Result()), nil
+		return outcomeValue(node.state.NextPlayer(), node.state.Result()), nil
 	}
-
 	if !node.expanded {
-		evaluation, err := a.Evaluator.Evaluate(ctx, node.state, node.state.NextPlayer())
+		prediction, err := predictBoard(model, node.state, node.state.NextPlayer())
 		if err != nil {
 			return 0, err
 		}
-		node.expand(evaluation.Policy, config, isRoot)
-		return evaluation.Value, nil
+		node.priors = normalizePolicy(prediction.Policy, node.state.LegalMoveMask())
+		if isRoot && config.EnableRootNoise {
+			node.priors = applyDirichletNoise(node.priors, node.state.LegalMoveMask(), config)
+		}
+		node.expanded = true
+		return prediction.Value, nil
 	}
 
 	action := node.selectAction(config)
@@ -122,11 +115,11 @@ func (a *MCTSAgent) simulate(ctx context.Context, node *mctsNode, isRoot bool, c
 		if err != nil {
 			return 0, err
 		}
-		child = &mctsNode{state: next}
+		child = &searchNode{state: next}
 		node.children[action] = child
 	}
 
-	childValue, err := a.simulate(ctx, child, false, config)
+	childValue, err := simulate(ctx, child, model, config, false)
 	if err != nil {
 		return 0, err
 	}
@@ -137,30 +130,11 @@ func (a *MCTSAgent) simulate(ctx context.Context, node *mctsNode, isRoot bool, c
 	return value, nil
 }
 
-type mctsNode struct {
-	state        Board
-	expanded     bool
-	priors       [Columns]float64
-	edgeVisits   [Columns]int
-	edgeValueSum [Columns]float64
-	children     [Columns]*mctsNode
-	totalVisits  int
-}
-
-func (n *mctsNode) expand(policy [Columns]float64, config MCTSConfig, isRoot bool) {
-	n.priors = normalizePolicy(policy, n.state.LegalMoveMask())
-	if isRoot && config.EnableRootNoise {
-		n.priors = applyDirichletNoise(n.priors, n.state.LegalMoveMask(), config)
-	}
-	n.expanded = true
-}
-
-func (n *mctsNode) selectAction(config MCTSConfig) int {
+func (n *searchNode) selectAction(config SearchConfig) int {
 	mask := n.state.LegalMoveMask()
 	bestAction := -1
 	bestScore := math.Inf(-1)
-	rootVisits := float64(n.totalVisits + 1)
-
+	parentVisits := float64(n.totalVisits + 1)
 	for action := 0; action < Columns; action++ {
 		if !mask[action] {
 			continue
@@ -169,7 +143,7 @@ func (n *mctsNode) selectAction(config MCTSConfig) int {
 		if n.edgeVisits[action] > 0 {
 			q = n.edgeValueSum[action] / float64(n.edgeVisits[action])
 		}
-		u := config.PUCT * n.priors[action] * math.Sqrt(rootVisits) / float64(1+n.edgeVisits[action])
+		u := config.PUCT * n.priors[action] * math.Sqrt(parentVisits) / float64(1+n.edgeVisits[action])
 		score := q + u
 		if bestAction == -1 || score > bestScore {
 			bestAction = action
@@ -179,22 +153,22 @@ func (n *mctsNode) selectAction(config MCTSConfig) int {
 	return bestAction
 }
 
-func (n *mctsNode) searchResult() SearchResult {
-	var result SearchResult
+func (n *searchNode) result() SearchResult {
+	var out SearchResult
 	if n.totalVisits == 0 {
-		result.Policy = normalizePolicy(result.Policy, n.state.LegalMoveMask())
-		return result
+		out.Policy = normalizePolicy(out.Policy, n.state.LegalMoveMask())
+		return out
 	}
 
 	total := float64(n.totalVisits)
 	valueSum := 0.0
 	for action := 0; action < Columns; action++ {
-		result.Visits[action] = n.edgeVisits[action]
-		result.Policy[action] = float64(n.edgeVisits[action]) / total
+		out.Visits[action] = n.edgeVisits[action]
+		out.Policy[action] = float64(n.edgeVisits[action]) / total
 		valueSum += n.edgeValueSum[action]
 	}
-	result.Value = valueSum / total
-	return result
+	out.Value = valueSum / total
+	return out
 }
 
 func normalizePolicy(policy [Columns]float64, mask [Columns]bool) [Columns]float64 {
@@ -229,105 +203,98 @@ func normalizePolicy(policy [Columns]float64, mask [Columns]bool) [Columns]float
 	return out
 }
 
-func applyDirichletNoise(policy [Columns]float64, mask [Columns]bool, config MCTSConfig) [Columns]float64 {
-	var noisy [Columns]float64
+func applyDirichletNoise(policy [Columns]float64, mask [Columns]bool, config SearchConfig) [Columns]float64 {
 	noise := sampleDirichlet(mask, config.RootDirichletAlpha, config.Random)
+	var out [Columns]float64
 	for action := 0; action < Columns; action++ {
 		if !mask[action] {
 			continue
 		}
-		noisy[action] = (1-config.RootNoiseFraction)*policy[action] + config.RootNoiseFraction*noise[action]
+		out[action] = (1-config.RootNoiseFraction)*policy[action] + config.RootNoiseFraction*noise[action]
 	}
-	return normalizePolicy(noisy, mask)
+	return normalizePolicy(out, mask)
 }
 
 func sampleDirichlet(mask [Columns]bool, alpha float64, rng *rand.Rand) [Columns]float64 {
-	var samples [Columns]float64
+	var out [Columns]float64
 	total := 0.0
 	for action := 0; action < Columns; action++ {
 		if !mask[action] {
 			continue
 		}
-		// Exponential sampling gives a practical uniform Dirichlet approximation for alpha=1.
-		// For this lightweight scaffold, sharpen/flatten by exponent scaling.
-		v := math.Pow(-math.Log(1-rng.Float64()), 1/alpha)
-		samples[action] = v
-		total += v
+		value := math.Pow(-math.Log(1-rng.Float64()), 1/alpha)
+		out[action] = value
+		total += value
 	}
 	if total == 0 {
-		return normalizePolicy(samples, mask)
+		return normalizePolicy(out, mask)
 	}
-	for action := 0; action < Columns; action++ {
-		samples[action] /= total
+	for action := range out {
+		out[action] /= total
 	}
-	return samples
+	return out
 }
 
-func samplePolicy(policy [Columns]float64, mask [Columns]bool, rng *rand.Rand, stochastic bool) (int, error) {
+func chooseAction(policy [Columns]float64, mask [Columns]bool, rng *rand.Rand, stochastic bool) (int, error) {
+	if rng == nil {
+		rng = rand.New(rand.NewSource(1))
+	}
+
+	best := -1
+	bestScore := math.Inf(-1)
 	if !stochastic {
-		bestAction := -1
-		bestScore := math.Inf(-1)
-		for action := 0; action < Columns; action++ {
+		for action, score := range policy {
 			if !mask[action] {
 				continue
 			}
-			if bestAction == -1 || policy[action] > bestScore {
-				bestAction = action
-				bestScore = policy[action]
+			if best == -1 || score > bestScore {
+				best = action
+				bestScore = score
 			}
 		}
-		if bestAction == -1 {
+		if best == -1 {
 			return 0, ErrNoLegalMoves
 		}
-		return bestAction, nil
+		return best, nil
 	}
 
-	sum := 0.0
-	for action := 0; action < Columns; action++ {
-		if mask[action] {
-			sum += policy[action]
+	total := 0.0
+	for action, score := range policy {
+		if mask[action] && score > 0 {
+			total += score
 		}
 	}
-	if sum == 0 {
-		return 0, ErrNoLegalMoves
+	if total == 0 {
+		return chooseAction(policy, mask, rng, false)
 	}
-	target := rng.Float64() * sum
+
+	target := rng.Float64() * total
 	running := 0.0
-	for action := 0; action < Columns; action++ {
-		if !mask[action] {
+	for action, score := range policy {
+		if !mask[action] || score <= 0 {
 			continue
 		}
-		running += policy[action]
+		running += score
 		if target <= running {
 			return action, nil
 		}
 	}
-	for action := Columns - 1; action >= 0; action-- {
-		if mask[action] {
-			return action, nil
-		}
-	}
-	return 0, ErrNoLegalMoves
+	return chooseAction(policy, mask, rng, false)
 }
 
-func boardFromPosition(position PositionView) Board {
-	if board, ok := position.(Board); ok {
-		return board
-	}
-	var board Board
-	board.next = position.NextPlayer()
-	board.result = position.Result()
-	for row := 0; row < Rows; row++ {
-		for column := 0; column < Columns; column++ {
-			cell := position.At(row, column)
-			board.grid[row][column] = cell
-			if cell != NoPlayer {
-				board.ply++
-				if row+1 > board.heights[column] {
-					board.heights[column] = row + 1
-				}
-			}
+func outcomeValue(perspective Player, result Result) float64 {
+	switch result.Status {
+	case StatusWon:
+		if result.Winner == perspective {
+			return 1
 		}
+		if result.Winner == NoPlayer {
+			return 0
+		}
+		return -1
+	case StatusDraw:
+		return 0
+	default:
+		return 0
 	}
-	return board
 }

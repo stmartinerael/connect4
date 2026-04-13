@@ -1,4 +1,4 @@
-package connect4
+package main
 
 import (
 	"context"
@@ -6,53 +6,69 @@ import (
 	"math/rand"
 )
 
-type DenseTrainer struct {
-	Model        *DenseModel
+type TrainConfig struct {
+	Epochs       int
 	LearningRate float64
 	Random       *rand.Rand
 }
 
-func (t *DenseTrainer) Train(ctx context.Context, batch []TrainingSample) error {
-	if t == nil || t.Model == nil {
+func defaultTrainConfig() TrainConfig {
+	return TrainConfig{
+		Epochs:       5,
+		LearningRate: 0.05,
+		Random:       rand.New(rand.NewSource(1)),
+	}
+}
+
+func (c TrainConfig) normalized() TrainConfig {
+	out := c
+	if out.Epochs <= 0 {
+		out.Epochs = 5
+	}
+	if out.LearningRate <= 0 {
+		out.LearningRate = 0.05
+	}
+	if out.Random == nil {
+		out.Random = rand.New(rand.NewSource(1))
+	}
+	return out
+}
+
+func trainModel(ctx context.Context, model *DenseModel, samples []TrainingSample, config TrainConfig) error {
+	if model == nil {
 		return ErrNoAgent
 	}
-	if err := t.Model.Validate(); err != nil {
-		return err
-	}
-	if len(batch) == 0 {
+	if len(samples) == 0 {
 		return ErrReplayEmpty
 	}
-
-	learningRate := t.LearningRate
-	if learningRate <= 0 {
-		learningRate = 0.05
+	if err := model.Validate(); err != nil {
+		return err
 	}
 
-	order := make([]int, len(batch))
+	config = config.normalized()
+	order := make([]int, len(samples))
 	for i := range order {
 		order[i] = i
 	}
-	rng := t.Random
-	if rng == nil {
-		rng = rand.New(rand.NewSource(1))
-	}
-	rng.Shuffle(len(order), func(i, j int) {
-		order[i], order[j] = order[j], order[i]
-	})
 
-	for _, idx := range order {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := t.trainSample(batch[idx], learningRate); err != nil {
-			return err
+	for epoch := 0; epoch < config.Epochs; epoch++ {
+		config.Random.Shuffle(len(order), func(i, j int) {
+			order[i], order[j] = order[j], order[i]
+		})
+		for _, index := range order {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := trainSample(model, samples[index], config.LearningRate); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func (t *DenseTrainer) trainSample(sample TrainingSample, learningRate float64) error {
-	if len(sample.State.Data) != t.Model.InputSize {
+func trainSample(model *DenseModel, sample TrainingSample, learningRate float64) error {
+	if len(sample.State.Data) != model.InputSize {
 		return ErrInvalidInputShape
 	}
 
@@ -61,10 +77,10 @@ func (t *DenseTrainer) trainSample(sample TrainingSample, learningRate float64) 
 		input[i] = float64(value)
 	}
 
-	layerInputs := make([][]float64, len(t.Model.Layers))
-	layerOutputs := make([][]float64, len(t.Model.Layers))
+	layerInputs := make([][]float64, len(model.Layers))
+	layerOutputs := make([][]float64, len(model.Layers))
 	values := input
-	for i, layer := range t.Model.Layers {
+	for i, layer := range model.Layers {
 		layerInputs[i] = append([]float64(nil), values...)
 		output := make([]float64, len(layer.Bias))
 		for neuron := range layer.Bias {
@@ -90,8 +106,8 @@ func (t *DenseTrainer) trainSample(sample TrainingSample, learningRate float64) 
 	}
 	delta[Columns] = (value - sample.Outcome) * (1 - value*value)
 
-	for layerIndex := len(t.Model.Layers) - 1; layerIndex >= 0; layerIndex-- {
-		layer := &t.Model.Layers[layerIndex]
+	for layerIndex := len(model.Layers) - 1; layerIndex >= 0; layerIndex-- {
+		layer := &model.Layers[layerIndex]
 		inputs := layerInputs[layerIndex]
 
 		var prevDelta []float64
@@ -102,7 +118,7 @@ func (t *DenseTrainer) trainSample(sample TrainingSample, learningRate float64) 
 				for neuron := range layer.Weights {
 					total += delta[neuron] * layer.Weights[neuron][inputIndex]
 				}
-				prevDelta[inputIndex] = total * activationDerivative(layerOutputs[layerIndex-1][inputIndex], t.Model.Layers[layerIndex-1].Activation)
+				prevDelta[inputIndex] = total * activationDerivative(layerOutputs[layerIndex-1][inputIndex], model.Layers[layerIndex-1].Activation)
 			}
 		}
 

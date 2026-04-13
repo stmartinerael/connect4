@@ -1,49 +1,54 @@
-# Connect4
+# Connect4 Training System
 
-`connect4` is a Go library plus a small CLI for self-play, dense-model training, evaluation, and local two-player play.
+This repository is a self-contained Go program for Connect Four self-play, dense-model training, evaluation, prediction, and local terminal play.
 
 ## Quick Start
 
-Run self-play and write replay samples:
+Generate self-play data:
 
 ```sh
-go run ./cmd/connect4 selfplay -out artifacts/selfplay.jsonl -games 20 -simulations 64
+go run . selfplay -out artifacts/selfplay.jsonl -games 20 -simulations 64
 ```
 
-Train a dense JSON model from replay samples:
+Train a model:
 
 ```sh
-go run ./cmd/connect4 train -replay artifacts/selfplay.jsonl -out artifacts/model.json -epochs 5 -hidden 64
+go run . train -replay artifacts/selfplay.jsonl -out artifacts/model.json -epochs 5 -hidden 64,64
 ```
 
 Inspect a position:
 
 ```sh
-go run ./cmd/connect4 predict -model artifacts/model.json -moves "3,3,2,4"
+go run . predict -model artifacts/model.json -moves "3,3,2,4"
 ```
 
-Evaluate two agents:
+Evaluate two controllers:
 
 ```sh
-go run ./cmd/connect4 eval -player1 mcts -player2 random -model1 artifacts/model.json -games 50
+go run . eval -player1 mcts -player2 random -model1 artifacts/model.json -games 50
 ```
 
-Play locally in the terminal:
+Play in the terminal:
 
 ```sh
-go run ./cmd/connect4 play -player1 human -player2 mcts -model2 artifacts/model.json
+go run . play -player1 human -player2 mcts -model2 artifacts/model.json
 ```
 
-## Artifact Formats
+Or run the full recommended workflow:
 
-- Dense models are stored as JSON and loaded by `DensePolicyEvaluator`.
-- Replay data is stored as newline-delimited JSON, one `TrainingSample` per line.
+```sh
+./doit
+```
+
+## Artifacts
+
+- Models are JSON checkpoints written by `train`.
+- Replay data is JSONL, one `TrainingSample` per line.
+- Generated outputs default to `artifacts/`.
 
 ## Development
 
 ```sh
-gofmt -w *.go cmd/connect4/*.go
+gofmt -w *.go
 GOCACHE=$(pwd)/.gocache go test ./...
 ```
-
-The core package stays UI-free. Terminal rendering and stdin-based play live only in `cmd/connect4`.

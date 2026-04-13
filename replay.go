@@ -1,69 +1,56 @@
-package connect4
+package main
 
 import (
-	"context"
-	"math/rand"
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
 )
 
-type ReplayBuffer interface {
-	Add(samples []TrainingSample) error
-	Sample(batchSize int) ([]TrainingSample, error)
-	Len() int
-}
-
-type InMemoryReplayBuffer struct {
-	capacity int
-	rng      *rand.Rand
-	samples  []TrainingSample
-	next     int
-	full     bool
-}
-
-func NewInMemoryReplayBuffer(capacity int, rng *rand.Rand) *InMemoryReplayBuffer {
-	if capacity <= 0 {
-		capacity = 1024
-	}
-	if rng == nil {
-		rng = rand.New(rand.NewSource(1))
-	}
-	return &InMemoryReplayBuffer{
-		capacity: capacity,
-		rng:      rng,
-		samples:  make([]TrainingSample, 0, capacity),
-	}
-}
-
-func (b *InMemoryReplayBuffer) Add(samples []TrainingSample) error {
+func WriteTrainingSamples(w io.Writer, samples []TrainingSample) error {
+	encoder := json.NewEncoder(w)
 	for _, sample := range samples {
-		if len(b.samples) < b.capacity {
-			b.samples = append(b.samples, sample)
-			continue
+		if err := encoder.Encode(sample); err != nil {
+			return err
 		}
-		b.samples[b.next] = sample
-		b.next = (b.next + 1) % b.capacity
-		b.full = true
 	}
 	return nil
 }
 
-func (b *InMemoryReplayBuffer) Sample(batchSize int) ([]TrainingSample, error) {
-	if len(b.samples) == 0 {
-		return nil, ErrReplayEmpty
+func ReadTrainingSamples(r io.Reader) ([]TrainingSample, error) {
+	scanner := bufio.NewScanner(r)
+	samples := make([]TrainingSample, 0)
+	for scanner.Scan() {
+		var sample TrainingSample
+		if err := json.Unmarshal(scanner.Bytes(), &sample); err != nil {
+			return nil, err
+		}
+		samples = append(samples, sample)
 	}
-	if batchSize <= 0 || batchSize > len(b.samples) {
-		batchSize = len(b.samples)
+	if err := scanner.Err(); err != nil {
+		return nil, err
 	}
-	out := make([]TrainingSample, batchSize)
-	for i := 0; i < batchSize; i++ {
-		out[i] = b.samples[b.rng.Intn(len(b.samples))]
-	}
-	return out, nil
+	return samples, nil
 }
 
-func (b *InMemoryReplayBuffer) Len() int {
-	return len(b.samples)
+func WriteTrainingSamplesFile(path string, samples []TrainingSample) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	return WriteTrainingSamples(file, samples)
 }
 
-type Trainer interface {
-	Train(ctx context.Context, batch []TrainingSample) error
+func ReadTrainingSamplesFile(path string) ([]TrainingSample, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrReplayEmpty
+		}
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	return ReadTrainingSamples(file)
 }

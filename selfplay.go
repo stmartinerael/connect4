@@ -1,12 +1,15 @@
-package connect4
+package main
 
-import "context"
+import (
+	"context"
+	"math/rand"
+)
 
 type TrainingSample struct {
-	State        EncodedState
-	PolicyTarget [Columns]float64
-	Outcome      float64
-	Player       Player
+	State        EncodedState     `json:"state"`
+	PolicyTarget [Columns]float64 `json:"policy_target"`
+	Outcome      float64          `json:"outcome"`
+	Player       Player           `json:"player"`
 }
 
 type Episode struct {
@@ -15,14 +18,16 @@ type Episode struct {
 }
 
 type SelfPlayConfig struct {
-	Games              int
-	StochasticUntilPly int
+	Games  int
+	Search SearchConfig
 }
 
-func DefaultSelfPlayConfig() SelfPlayConfig {
+func defaultSelfPlayConfig() SelfPlayConfig {
+	search := defaultSearchConfig()
+	search.EnableRootNoise = true
 	return SelfPlayConfig{
-		Games:              1,
-		StochasticUntilPly: 10,
+		Games:  1,
+		Search: search,
 	}
 }
 
@@ -31,48 +36,34 @@ func (c SelfPlayConfig) normalized() SelfPlayConfig {
 	if out.Games <= 0 {
 		out.Games = 1
 	}
-	if out.StochasticUntilPly < 0 {
-		out.StochasticUntilPly = 10
-	}
+	out.Search = out.Search.normalized()
+	out.Search.EnableRootNoise = true
 	return out
 }
 
-type SelfPlayRunner struct {
-	Agent   *MCTSAgent
-	Encoder StateEncoder
-	Config  SelfPlayConfig
-}
-
-func (r *SelfPlayRunner) PlayEpisode(ctx context.Context) (Episode, error) {
-	if r.Agent == nil || r.Agent.Evaluator == nil {
-		return Episode{}, ErrNoAgent
-	}
-	encoder := r.Encoder
-	if encoder == nil {
-		encoder = PlaneEncoder{}
-	}
-	config := r.Config.normalized()
-
+func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig) (Episode, error) {
+	config = config.normalized()
 	board := NewBoard()
-	pending := make([]TrainingSample, 0, Rows*Columns)
+	samples := make([]TrainingSample, 0, Rows*Columns)
 
 	for !board.IsTerminal() {
 		if err := ctx.Err(); err != nil {
 			return Episode{}, err
 		}
-		search, err := r.Agent.Search(ctx, board)
+		result, err := searchPosition(ctx, board, model, config.Search)
 		if err != nil {
 			return Episode{}, err
 		}
+
 		player := board.NextPlayer()
-		pending = append(pending, TrainingSample{
-			State:        encoder.Encode(board, player),
-			PolicyTarget: search.Policy,
+		samples = append(samples, TrainingSample{
+			State:        encodeBoard(board, player),
+			PolicyTarget: result.Policy,
 			Player:       player,
 		})
 
-		stochastic := board.MoveCount() < config.StochasticUntilPly
-		action, err := samplePolicy(search.Policy, board.LegalMoveMask(), r.Agent.Config.normalized().Random, stochastic)
+		stochastic := board.MoveCount() < config.Search.StochasticUntilPly
+		action, err := chooseAction(result.Policy, board.LegalMoveMask(), config.Search.Random, stochastic)
 		if err != nil {
 			return Episode{}, err
 		}
@@ -83,12 +74,31 @@ func (r *SelfPlayRunner) PlayEpisode(ctx context.Context) (Episode, error) {
 		board = next
 	}
 
-	for i := range pending {
-		pending[i].Outcome = OutcomeReward(pending[i].Player, board.Result())
+	for i := range samples {
+		samples[i].Outcome = outcomeValue(samples[i].Player, board.Result())
 	}
 
 	return Episode{
-		Samples: pending,
+		Samples: samples,
 		Result:  board.Result(),
 	}, nil
+}
+
+func generateSelfPlay(ctx context.Context, model *DenseModel, config SelfPlayConfig) ([]TrainingSample, error) {
+	config = config.normalized()
+	all := make([]TrainingSample, 0, config.Games*Rows*Columns)
+	baseSeed := int64(1)
+	if config.Search.Random != nil {
+		baseSeed = config.Search.Random.Int63()
+	}
+	for game := 0; game < config.Games; game++ {
+		gameConfig := config
+		gameConfig.Search.Random = rand.New(rand.NewSource(baseSeed + int64(game)))
+		episode, err := playSelfGame(ctx, model, gameConfig)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, episode.Samples...)
+	}
+	return all, nil
 }

@@ -1,12 +1,53 @@
-package connect4
+package main
 
 import (
-	"context"
 	"encoding/json"
 	"math"
 	"math/rand"
 	"os"
 )
+
+type EncodedState struct {
+	Shape []int     `json:"shape"`
+	Data  []float32 `json:"data"`
+}
+
+func encodeBoard(board Board, perspective Player) EncodedState {
+	if !perspective.Valid() {
+		perspective = board.NextPlayer()
+	}
+
+	data := make([]float32, 0, Rows*Columns*3)
+	opponent := perspective.Opponent()
+	for plane := 0; plane < 3; plane++ {
+		for row := Rows - 1; row >= 0; row-- {
+			for column := 0; column < Columns; column++ {
+				cell := board.At(row, column)
+				var value float32
+				switch plane {
+				case 0:
+					if cell == perspective {
+						value = 1
+					}
+				case 1:
+					if cell == opponent {
+						value = 1
+					}
+				case 2:
+					if board.NextPlayer() == perspective {
+						value = 1
+					}
+				}
+				data = append(data, value)
+			}
+		}
+	}
+
+	return EncodedState{
+		Shape: []int{3, Rows, Columns},
+		Data:  data,
+	}
+}
 
 type DenseLayer struct {
 	Weights    [][]float64 `json:"weights"`
@@ -17,6 +58,11 @@ type DenseLayer struct {
 type DenseModel struct {
 	InputSize int          `json:"input_size"`
 	Layers    []DenseLayer `json:"layers"`
+}
+
+type ModelOutput struct {
+	Policy [Columns]float64
+	Value  float64
 }
 
 func LoadDenseModel(path string) (*DenseModel, error) {
@@ -39,7 +85,6 @@ func SaveDenseModel(path string, model *DenseModel) error {
 	if err := model.Validate(); err != nil {
 		return err
 	}
-
 	data, err := json.MarshalIndent(model, "", "  ")
 	if err != nil {
 		return err
@@ -58,15 +103,15 @@ func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
 	sizes = append(sizes, Columns+1)
 
 	layers := make([]DenseLayer, 0, len(sizes)-1)
-	for i := 0; i < len(sizes)-1; i++ {
-		outSize := sizes[i+1]
-		inSize := sizes[i]
+	for index := 0; index < len(sizes)-1; index++ {
+		inSize := sizes[index]
+		outSize := sizes[index+1]
 		layer := DenseLayer{
 			Weights:    make([][]float64, outSize),
 			Bias:       make([]float64, outSize),
 			Activation: "relu",
 		}
-		if i == len(sizes)-2 {
+		if index == len(sizes)-2 {
 			layer.Activation = "linear"
 		}
 
@@ -87,10 +132,7 @@ func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
 }
 
 func (m *DenseModel) Validate() error {
-	if m == nil {
-		return ErrInvalidModel
-	}
-	if m.InputSize <= 0 || len(m.Layers) == 0 {
+	if m == nil || m.InputSize <= 0 || len(m.Layers) == 0 {
 		return ErrInvalidModel
 	}
 
@@ -102,36 +144,34 @@ func (m *DenseModel) Validate() error {
 		if !isSupportedActivation(layer.Activation) {
 			return ErrInvalidModel
 		}
-		for _, neuronWeights := range layer.Weights {
-			if len(neuronWeights) != inputSize {
+		for _, neuron := range layer.Weights {
+			if len(neuron) != inputSize {
 				return ErrInvalidModel
 			}
 		}
 		inputSize = len(layer.Bias)
 	}
 
+	if inputSize != Columns+1 {
+		return ErrInvalidModel
+	}
 	last := m.Layers[len(m.Layers)-1]
 	if last.Activation != "" && last.Activation != "linear" {
 		return ErrInvalidModel
 	}
-
-	if inputSize != Columns+1 {
-		return ErrInvalidModel
-	}
-
 	return nil
 }
 
-func (m *DenseModel) Predict(input EncodedState) (PolicyEvaluation, error) {
+func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	if err := m.Validate(); err != nil {
-		return PolicyEvaluation{}, err
+		return ModelOutput{}, err
 	}
-	if len(input.Data) != m.InputSize {
-		return PolicyEvaluation{}, ErrInvalidInputShape
+	if len(encoded.Data) != m.InputSize {
+		return ModelOutput{}, ErrInvalidInputShape
 	}
 
-	values := make([]float64, len(input.Data))
-	for i, value := range input.Data {
+	values := make([]float64, len(encoded.Data))
+	for i, value := range encoded.Data {
 		values[i] = float64(value)
 	}
 
@@ -139,8 +179,8 @@ func (m *DenseModel) Predict(input EncodedState) (PolicyEvaluation, error) {
 		next := make([]float64, len(layer.Bias))
 		for neuron := range layer.Bias {
 			sum := layer.Bias[neuron]
-			for idx, weight := range layer.Weights[neuron] {
-				sum += values[idx] * weight
+			for column, weight := range layer.Weights[neuron] {
+				sum += values[column] * weight
 			}
 			next[neuron] = applyActivation(sum, layer.Activation)
 		}
@@ -149,53 +189,33 @@ func (m *DenseModel) Predict(input EncodedState) (PolicyEvaluation, error) {
 
 	var logits [Columns]float64
 	copy(logits[:], values[:Columns])
-	policy := softmax(logits)
-	value := math.Tanh(values[Columns])
-
-	return PolicyEvaluation{
-		Policy: policy,
-		Value:  value,
+	return ModelOutput{
+		Policy: softmax(logits),
+		Value:  math.Tanh(values[Columns]),
 	}, nil
 }
 
-type DensePolicyEvaluator struct {
-	Model   *DenseModel
-	Encoder StateEncoder
-}
-
-func (e DensePolicyEvaluator) Evaluate(ctx context.Context, position PositionView, perspective Player) (PolicyEvaluation, error) {
-	if err := ctx.Err(); err != nil {
-		return PolicyEvaluation{}, err
+func predictBoard(model *DenseModel, board Board, perspective Player) (ModelOutput, error) {
+	if model == nil {
+		mask := board.LegalMoveMask()
+		var policy [Columns]float64
+		count := 0
+		for column, legal := range mask {
+			if legal {
+				policy[column] = 1
+				count++
+			}
+		}
+		if count == 0 {
+			return ModelOutput{}, ErrNoLegalMoves
+		}
+		for column := range policy {
+			policy[column] /= float64(count)
+		}
+		return ModelOutput{Policy: policy}, nil
 	}
-	if e.Model == nil {
-		return PolicyEvaluation{}, ErrNoAgent
-	}
 
-	encoder := e.Encoder
-	if encoder == nil {
-		encoder = PlaneEncoder{}
-	}
-
-	return e.Model.Predict(encoder.Encode(position, perspective))
-}
-
-type DenseEvaluatorBuilder struct {
-	Path    string
-	Encoder StateEncoder
-}
-
-func (b DenseEvaluatorBuilder) Build(ctx context.Context) (PolicyEvaluator, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	model, err := LoadDenseModel(b.Path)
-	if err != nil {
-		return nil, err
-	}
-	return DensePolicyEvaluator{
-		Model:   model,
-		Encoder: b.Encoder,
-	}, nil
+	return model.Predict(encodeBoard(board, perspective))
 }
 
 func isSupportedActivation(name string) bool {
@@ -207,12 +227,15 @@ func isSupportedActivation(name string) bool {
 	}
 }
 
-func applyActivation(value float64, name string) float64 {
-	switch name {
+func applyActivation(value float64, activation string) float64 {
+	switch activation {
 	case "", "linear":
 		return value
 	case "relu":
-		return math.Max(0, value)
+		if value > 0 {
+			return value
+		}
+		return 0
 	case "tanh":
 		return math.Tanh(value)
 	default:

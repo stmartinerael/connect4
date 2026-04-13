@@ -1,4 +1,4 @@
-package connect4
+package main
 
 import (
 	"bufio"
@@ -10,72 +10,40 @@ import (
 	"strings"
 )
 
-type UniformPolicyEvaluator struct{}
-
-func (UniformPolicyEvaluator) Evaluate(ctx context.Context, position PositionView, perspective Player) (PolicyEvaluation, error) {
-	if err := ctx.Err(); err != nil {
-		return PolicyEvaluation{}, err
-	}
-
-	mask := position.LegalMoveMask()
-	var policy [Columns]float64
-	legalCount := 0
-	for column, legal := range mask {
-		if legal {
-			legalCount++
-			policy[column] = 1
-		}
-	}
-	if legalCount == 0 {
-		return PolicyEvaluation{}, ErrNoLegalMoves
-	}
-	for column := range policy {
-		policy[column] /= float64(legalCount)
-	}
-	return PolicyEvaluation{Policy: policy}, nil
-}
-
-type RandomAgent struct {
+type Controller struct {
+	Kind   string
+	Model  *DenseModel
+	Search SearchConfig
 	Random *rand.Rand
+	Input  *bufio.Reader
+	Output io.Writer
 }
 
-func (a RandomAgent) SelectMove(ctx context.Context, view GameView) (int, error) {
+func (c *Controller) SelectMove(ctx context.Context, board Board) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	moves := make([]int, 0, Columns)
-	for column, legal := range view.Position.LegalMoveMask() {
-		if legal {
-			moves = append(moves, column)
+
+	switch c.Kind {
+	case "human":
+		return c.selectHumanMove(ctx, board)
+	case "random":
+		return c.selectRandomMove(board)
+	case "model", "dense-model", "policy":
+		return c.selectModelMove(board)
+	case "mcts":
+		result, err := searchPosition(ctx, board, c.Model, c.Search)
+		if err != nil {
+			return 0, err
 		}
-	}
-	if len(moves) == 0 {
-		return 0, ErrNoLegalMoves
-	}
-
-	rng := a.Random
-	if rng == nil {
-		rng = rand.New(rand.NewSource(1))
-	}
-	return moves[rng.Intn(len(moves))], nil
-}
-
-type HumanAgent struct {
-	reader *bufio.Reader
-	writer io.Writer
-	prompt string
-}
-
-func NewHumanAgent(input io.Reader, output io.Writer) *HumanAgent {
-	return &HumanAgent{
-		reader: bufio.NewReader(input),
-		writer: output,
-		prompt: "choose column (0-6): ",
+		return chooseAction(result.Policy, board.LegalMoveMask(), c.random(), false)
+	default:
+		return 0, fmt.Errorf("unknown controller %q", c.Kind)
 	}
 }
 
-func (a *HumanAgent) SelectMove(ctx context.Context, view GameView) (int, error) {
-	if a == nil || a.reader == nil {
+func (c *Controller) selectHumanMove(ctx context.Context, board Board) (int, error) {
+	if c.Input == nil {
 		return 0, ErrNoAgent
 	}
 
@@ -83,30 +51,28 @@ func (a *HumanAgent) SelectMove(ctx context.Context, view GameView) (int, error)
 		if err := ctx.Err(); err != nil {
 			return 0, err
 		}
-		if a.writer != nil {
-			if _, err := io.WriteString(a.writer, a.prompt); err != nil {
-				return 0, err
-			}
+		if c.Output != nil {
+			_, _ = io.WriteString(c.Output, "choose column (0-6): ")
 		}
 
-		line, err := a.reader.ReadString('\n')
+		line, err := c.Input.ReadString('\n')
 		if err != nil && len(line) == 0 {
 			return 0, err
 		}
 
 		column, parseErr := strconv.Atoi(strings.TrimSpace(line))
 		if parseErr != nil {
-			if a.writer != nil {
-				_, _ = io.WriteString(a.writer, "invalid column\n")
+			if c.Output != nil {
+				_, _ = io.WriteString(c.Output, "invalid column\n")
 			}
 			if err != nil {
 				return 0, parseErr
 			}
 			continue
 		}
-		if column < 0 || column >= Columns || !view.Position.LegalMoveMask()[column] {
-			if a.writer != nil {
-				_, _ = io.WriteString(a.writer, fmt.Sprintf("column %d is not playable\n", column))
+		if !board.CanPlay(column) {
+			if c.Output != nil {
+				_, _ = io.WriteString(c.Output, fmt.Sprintf("column %d is not playable\n", column))
 			}
 			if err != nil {
 				return 0, ErrIllegalMove
@@ -115,4 +81,54 @@ func (a *HumanAgent) SelectMove(ctx context.Context, view GameView) (int, error)
 		}
 		return column, nil
 	}
+}
+
+func (c *Controller) selectRandomMove(board Board) (int, error) {
+	moves := board.LegalMoves()
+	if len(moves) == 0 {
+		return 0, ErrNoLegalMoves
+	}
+	rng := c.random()
+	return moves[rng.Intn(len(moves))], nil
+}
+
+func (c *Controller) selectModelMove(board Board) (int, error) {
+	prediction, err := predictBoard(c.Model, board, board.NextPlayer())
+	if err != nil {
+		return 0, err
+	}
+	return chooseAction(prediction.Policy, board.LegalMoveMask(), c.random(), false)
+}
+
+func (c *Controller) random() *rand.Rand {
+	if c.Random == nil {
+		c.Random = rand.New(rand.NewSource(1))
+	}
+	return c.Random
+}
+
+func playGame(ctx context.Context, one *Controller, two *Controller) (Board, error) {
+	board := NewBoard()
+	for !board.IsTerminal() {
+		var controller *Controller
+		if board.NextPlayer() == PlayerOne {
+			controller = one
+		} else {
+			controller = two
+		}
+		if controller == nil {
+			return Board{}, ErrNoAgent
+		}
+
+		move, err := controller.SelectMove(ctx, board)
+		if err != nil {
+			return Board{}, err
+		}
+		next, _, err := board.WithMove(move)
+		if err != nil {
+			return Board{}, err
+		}
+		board = next
+	}
+	return board, nil
 }

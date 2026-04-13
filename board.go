@@ -1,4 +1,4 @@
-package connect4
+package main
 
 type Board struct {
 	grid     [Rows][Columns]Player
