@@ -3,11 +3,13 @@ package main
 import "fmt"
 
 const (
+	// Rows, Columns, and ConnectN define the standard Connect Four geometry.
 	Rows     = 6
 	Columns  = 7
 	ConnectN = 4
 )
 
+// Player identifies one side of the game.
 type Player int8
 
 const (
@@ -16,10 +18,12 @@ const (
 	PlayerTwo
 )
 
+// Valid reports whether the player is one of the two real players.
 func (p Player) Valid() bool {
 	return p == PlayerOne || p == PlayerTwo
 }
 
+// Opponent returns the opposing player or NoPlayer for invalid input.
 func (p Player) Opponent() Player {
 	switch p {
 	case PlayerOne:
@@ -31,17 +35,19 @@ func (p Player) Opponent() Player {
 	}
 }
 
+// String returns the public CLI label for the player.
 func (p Player) String() string {
 	switch p {
 	case PlayerOne:
-		return "player_one"
+		return "player1"
 	case PlayerTwo:
-		return "player_two"
+		return "player2"
 	default:
 		return "none"
 	}
 }
 
+// Status describes the overall game state.
 type Status int8
 
 const (
@@ -50,6 +56,7 @@ const (
 	StatusWon
 )
 
+// String returns a stable text label for the status.
 func (s Status) String() string {
 	switch s {
 	case StatusInProgress:
@@ -63,6 +70,7 @@ func (s Status) String() string {
 	}
 }
 
+// Move records one applied action.
 type Move struct {
 	Player Player
 	Column int
@@ -70,11 +78,13 @@ type Move struct {
 	Ply    int
 }
 
+// Result stores the terminal status and winner, if any.
 type Result struct {
 	Status Status
 	Winner Player
 }
 
+// Terminal reports whether the result is final.
 func (r Result) Terminal() bool {
 	return r.Status != StatusInProgress
 }

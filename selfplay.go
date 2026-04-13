@@ -5,6 +5,7 @@ import (
 	"math/rand"
 )
 
+// TrainingSample is one supervised learning sample generated from self-play.
 type TrainingSample struct {
 	State        EncodedState     `json:"state"`
 	PolicyTarget [Columns]float64 `json:"policy_target"`
@@ -12,16 +13,20 @@ type TrainingSample struct {
 	Player       Player           `json:"player"`
 }
 
+// Episode is one completed self-play game plus its samples.
 type Episode struct {
 	Samples []TrainingSample
 	Result  Result
 }
 
+// SelfPlayConfig controls how replay data is generated.
 type SelfPlayConfig struct {
-	Games  int
-	Search SearchConfig
+	Games    int
+	Search   SearchConfig
+	Progress *Progress
 }
 
+// defaultSelfPlayConfig returns the standard self-play defaults.
 func defaultSelfPlayConfig() SelfPlayConfig {
 	search := defaultSearchConfig()
 	search.EnableRootNoise = true
@@ -31,16 +36,17 @@ func defaultSelfPlayConfig() SelfPlayConfig {
 	}
 }
 
+// normalized fills in any unset self-play defaults.
 func (c SelfPlayConfig) normalized() SelfPlayConfig {
 	out := c
 	if out.Games <= 0 {
 		out.Games = 1
 	}
 	out.Search = out.Search.normalized()
-	out.Search.EnableRootNoise = true
 	return out
 }
 
+// playSelfGame generates one full self-play game and labels each sample at the end.
 func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig) (Episode, error) {
 	config = config.normalized()
 	board := NewBoard()
@@ -50,7 +56,10 @@ func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig)
 		if err := ctx.Err(); err != nil {
 			return Episode{}, err
 		}
-		result, err := searchPosition(ctx, board, model, config.Search)
+		if config.Progress != nil {
+			config.Progress.Maybef("selfplay ply %d", board.MoveCount()+1)
+		}
+		result, err := searchPosition(ctx, board, model, config.Search, config.Progress, "selfplay-search")
 		if err != nil {
 			return Episode{}, err
 		}
@@ -84,6 +93,7 @@ func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig)
 	}, nil
 }
 
+// generateSelfPlay runs multiple self-play games and concatenates the samples.
 func generateSelfPlay(ctx context.Context, model *DenseModel, config SelfPlayConfig) ([]TrainingSample, error) {
 	config = config.normalized()
 	all := make([]TrainingSample, 0, config.Games*Rows*Columns)
@@ -99,6 +109,9 @@ func generateSelfPlay(ctx context.Context, model *DenseModel, config SelfPlayCon
 			return nil, err
 		}
 		all = append(all, episode.Samples...)
+		if config.Progress != nil {
+			config.Progress.Maybef("game %d/%d cumulative_samples=%d", game+1, config.Games, len(all))
+		}
 	}
 	return all, nil
 }

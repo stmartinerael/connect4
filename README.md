@@ -35,11 +35,16 @@ Make self-play data:
 go run . selfplay -out artifacts/selfplay.jsonl -games 20 -simulations 64
 ```
 
+Commands print progress by default. Add `-quiet` if you only want the final summary.
+If a flag value is wrong, the program now fails with a direct error instead of guessing.
+
 Train a model from saved game data:
 
 ```sh
 go run . train -replay artifacts/selfplay.jsonl -out artifacts/model.json -epochs 5 -hidden 64,64
 ```
+
+The training command prints loss numbers for each epoch so you can see whether the model is improving.
 
 Show what a model thinks about a position:
 

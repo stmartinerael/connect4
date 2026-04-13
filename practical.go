@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// Controller is one concrete way to choose moves during play, search, or evaluation.
 type Controller struct {
 	Kind   string
 	Model  *DenseModel
@@ -19,6 +20,7 @@ type Controller struct {
 	Output io.Writer
 }
 
+// SelectMove routes to the controller's concrete move-selection strategy.
 func (c *Controller) SelectMove(ctx context.Context, board Board) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -29,10 +31,10 @@ func (c *Controller) SelectMove(ctx context.Context, board Board) (int, error) {
 		return c.selectHumanMove(ctx, board)
 	case "random":
 		return c.selectRandomMove(board)
-	case "model", "dense-model", "policy":
+	case "model":
 		return c.selectModelMove(board)
 	case "mcts":
-		result, err := searchPosition(ctx, board, c.Model, c.Search)
+		result, err := searchPosition(ctx, board, c.Model, c.Search, nil, "")
 		if err != nil {
 			return 0, err
 		}
@@ -42,6 +44,22 @@ func (c *Controller) SelectMove(ctx context.Context, board Board) (int, error) {
 	}
 }
 
+// selectMoveWithProgress runs the controller while attaching search progress when relevant.
+func selectMoveWithProgress(ctx context.Context, controller *Controller, board Board, progress *Progress, progressLabel string) (int, error) {
+	if controller == nil {
+		return 0, ErrNoAgent
+	}
+	if controller.Kind != "mcts" {
+		return controller.SelectMove(ctx, board)
+	}
+	result, err := searchPosition(ctx, board, controller.Model, controller.Search, progress, progressLabel)
+	if err != nil {
+		return 0, err
+	}
+	return chooseAction(result.Policy, board.LegalMoveMask(), controller.random(), false)
+}
+
+// selectHumanMove reads moves from stdin until it gets a legal column.
 func (c *Controller) selectHumanMove(ctx context.Context, board Board) (int, error) {
 	if c.Input == nil {
 		return 0, ErrNoAgent
@@ -83,6 +101,7 @@ func (c *Controller) selectHumanMove(ctx context.Context, board Board) (int, err
 	}
 }
 
+// selectRandomMove chooses uniformly from the currently legal moves.
 func (c *Controller) selectRandomMove(board Board) (int, error) {
 	moves := board.LegalMoves()
 	if len(moves) == 0 {
@@ -92,6 +111,7 @@ func (c *Controller) selectRandomMove(board Board) (int, error) {
 	return moves[rng.Intn(len(moves))], nil
 }
 
+// selectModelMove uses the model policy directly without tree search.
 func (c *Controller) selectModelMove(board Board) (int, error) {
 	prediction, err := predictBoard(c.Model, board, board.NextPlayer())
 	if err != nil {
@@ -100,6 +120,7 @@ func (c *Controller) selectModelMove(board Board) (int, error) {
 	return chooseAction(prediction.Policy, board.LegalMoveMask(), c.random(), false)
 }
 
+// random returns the controller RNG, creating a deterministic default if needed.
 func (c *Controller) random() *rand.Rand {
 	if c.Random == nil {
 		c.Random = rand.New(rand.NewSource(1))
@@ -107,6 +128,7 @@ func (c *Controller) random() *rand.Rand {
 	return c.Random
 }
 
+// playGame runs a full game between two controllers.
 func playGame(ctx context.Context, one *Controller, two *Controller) (Board, error) {
 	board := NewBoard()
 	for !board.IsTerminal() {

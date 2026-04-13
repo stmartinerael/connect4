@@ -6,6 +6,7 @@ import (
 	"math/rand"
 )
 
+// SearchConfig controls Monte Carlo tree search behavior.
 type SearchConfig struct {
 	Simulations        int
 	PUCT               float64
@@ -16,12 +17,14 @@ type SearchConfig struct {
 	Random             *rand.Rand
 }
 
+// SearchResult is the root policy, value, and visit counts from one search.
 type SearchResult struct {
 	Policy [Columns]float64
 	Value  float64
 	Visits [Columns]int
 }
 
+// defaultSearchConfig returns the standard search defaults used across the CLI.
 func defaultSearchConfig() SearchConfig {
 	return SearchConfig{
 		Simulations:        128,
@@ -34,6 +37,7 @@ func defaultSearchConfig() SearchConfig {
 	}
 }
 
+// normalized fills in any unset search defaults.
 func (c SearchConfig) normalized() SearchConfig {
 	out := c
 	if out.Simulations <= 0 {
@@ -57,8 +61,12 @@ func (c SearchConfig) normalized() SearchConfig {
 	return out
 }
 
-func searchPosition(ctx context.Context, root Board, model *DenseModel, config SearchConfig) (SearchResult, error) {
+// searchPosition runs MCTS from one root board and returns the root statistics.
+func searchPosition(ctx context.Context, root Board, model *DenseModel, config SearchConfig, progress *Progress, progressLabel string) (SearchResult, error) {
 	config = config.normalized()
+	if progressLabel == "" {
+		progressLabel = "search"
+	}
 	if root.IsTerminal() {
 		return SearchResult{
 			Value: outcomeValue(root.NextPlayer(), root.Result()),
@@ -70,6 +78,9 @@ func searchPosition(ctx context.Context, root Board, model *DenseModel, config S
 		if err := ctx.Err(); err != nil {
 			return SearchResult{}, err
 		}
+		if progress != nil {
+			progress.Maybef("%s %d/%d", progressLabel, i+1, config.Simulations)
+		}
 		if _, err := simulate(ctx, node, model, config, true); err != nil {
 			return SearchResult{}, err
 		}
@@ -78,6 +89,7 @@ func searchPosition(ctx context.Context, root Board, model *DenseModel, config S
 	return node.result(), nil
 }
 
+// searchNode stores one tree node and all edge statistics beneath it.
 type searchNode struct {
 	state        Board
 	expanded     bool
@@ -88,6 +100,7 @@ type searchNode struct {
 	totalVisits  int
 }
 
+// simulate performs one selection-expansion-backup pass.
 func simulate(ctx context.Context, node *searchNode, model *DenseModel, config SearchConfig, isRoot bool) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -96,40 +109,61 @@ func simulate(ctx context.Context, node *searchNode, model *DenseModel, config S
 		return outcomeValue(node.state.NextPlayer(), node.state.Result()), nil
 	}
 	if !node.expanded {
-		prediction, err := predictBoard(model, node.state, node.state.NextPlayer())
-		if err != nil {
-			return 0, err
-		}
-		node.priors = normalizePolicy(prediction.Policy, node.state.LegalMoveMask())
-		if isRoot && config.EnableRootNoise {
-			node.priors = applyDirichletNoise(node.priors, node.state.LegalMoveMask(), config)
-		}
-		node.expanded = true
-		return prediction.Value, nil
+		return expandLeaf(node, model, config, isRoot)
 	}
 
 	action := node.selectAction(config)
-	child := node.children[action]
-	if child == nil {
-		next, _, err := node.state.WithMove(action)
-		if err != nil {
-			return 0, err
-		}
-		child = &searchNode{state: next}
-		node.children[action] = child
+	child, err := ensureChild(node, action)
+	if err != nil {
+		return 0, err
 	}
 
 	childValue, err := simulate(ctx, child, model, config, false)
 	if err != nil {
 		return 0, err
 	}
+	return backupEdge(node, action, childValue), nil
+}
+
+// expandLeaf evaluates a fresh node and seeds its priors.
+func expandLeaf(node *searchNode, model *DenseModel, config SearchConfig, isRoot bool) (float64, error) {
+	prediction, err := predictBoard(model, node.state, node.state.NextPlayer())
+	if err != nil {
+		return 0, err
+	}
+	node.priors = normalizePolicy(prediction.Policy, node.state.LegalMoveMask())
+	if isRoot && config.EnableRootNoise {
+		node.priors = applyDirichletNoise(node.priors, node.state.LegalMoveMask(), config)
+	}
+	node.expanded = true
+	return prediction.Value, nil
+}
+
+// ensureChild creates the child node for one action on first use.
+func ensureChild(node *searchNode, action int) (*searchNode, error) {
+	child := node.children[action]
+	if child != nil {
+		return child, nil
+	}
+	next, _, err := node.state.WithMove(action)
+	if err != nil {
+		return nil, err
+	}
+	child = &searchNode{state: next}
+	node.children[action] = child
+	return child, nil
+}
+
+// backupEdge inverts the child value and updates the parent edge statistics.
+func backupEdge(node *searchNode, action int, childValue float64) float64 {
 	value := -childValue
 	node.edgeVisits[action]++
 	node.edgeValueSum[action] += value
 	node.totalVisits++
-	return value, nil
+	return value
 }
 
+// selectAction chooses the next edge with the PUCT rule.
 func (n *searchNode) selectAction(config SearchConfig) int {
 	mask := n.state.LegalMoveMask()
 	bestAction := -1
@@ -153,6 +187,7 @@ func (n *searchNode) selectAction(config SearchConfig) int {
 	return bestAction
 }
 
+// result converts root visit statistics into a final search result.
 func (n *searchNode) result() SearchResult {
 	var out SearchResult
 	if n.totalVisits == 0 {
@@ -171,6 +206,7 @@ func (n *searchNode) result() SearchResult {
 	return out
 }
 
+// normalizePolicy removes illegal mass and renormalizes the legal actions.
 func normalizePolicy(policy [Columns]float64, mask [Columns]bool) [Columns]float64 {
 	var out [Columns]float64
 	total := 0.0
@@ -203,6 +239,7 @@ func normalizePolicy(policy [Columns]float64, mask [Columns]bool) [Columns]float
 	return out
 }
 
+// applyDirichletNoise mixes root noise into the legal-action policy.
 func applyDirichletNoise(policy [Columns]float64, mask [Columns]bool, config SearchConfig) [Columns]float64 {
 	noise := sampleDirichlet(mask, config.RootDirichletAlpha, config.Random)
 	var out [Columns]float64
@@ -215,6 +252,7 @@ func applyDirichletNoise(policy [Columns]float64, mask [Columns]bool, config Sea
 	return normalizePolicy(out, mask)
 }
 
+// sampleDirichlet samples one sparse exploration distribution over legal moves.
 func sampleDirichlet(mask [Columns]bool, alpha float64, rng *rand.Rand) [Columns]float64 {
 	var out [Columns]float64
 	total := 0.0
@@ -235,6 +273,7 @@ func sampleDirichlet(mask [Columns]bool, alpha float64, rng *rand.Rand) [Columns
 	return out
 }
 
+// chooseAction picks one move greedily or stochastically from a legal policy.
 func chooseAction(policy [Columns]float64, mask [Columns]bool, rng *rand.Rand, stochastic bool) (int, error) {
 	if rng == nil {
 		rng = rand.New(rand.NewSource(1))
@@ -282,6 +321,7 @@ func chooseAction(policy [Columns]float64, mask [Columns]bool, rng *rand.Rand, s
 	return chooseAction(policy, mask, rng, false)
 }
 
+// outcomeValue maps a finished result to the perspective player's value target.
 func outcomeValue(perspective Player, result Result) float64 {
 	switch result.Status {
 	case StatusWon:

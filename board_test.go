@@ -94,7 +94,7 @@ func TestTypeHelpers(t *testing.T) {
 	if Player(99).Opponent() != NoPlayer {
 		t.Fatalf("invalid player opponent should be none")
 	}
-	if PlayerOne.String() != "player_one" || StatusDraw.String() != "draw" {
+	if PlayerOne.String() != "player1" || StatusDraw.String() != "draw" {
 		t.Fatalf("unexpected string helpers")
 	}
 }

@@ -7,11 +7,13 @@ import (
 	"os"
 )
 
+// EncodedState is the flattened model input for one board position.
 type EncodedState struct {
 	Shape []int     `json:"shape"`
 	Data  []float32 `json:"data"`
 }
 
+// encodeBoard converts a board into three planes: self, opponent, and side to move.
 func encodeBoard(board Board, perspective Player) EncodedState {
 	if !perspective.Valid() {
 		perspective = board.NextPlayer()
@@ -49,22 +51,26 @@ func encodeBoard(board Board, perspective Player) EncodedState {
 	}
 }
 
+// DenseLayer is one fully connected layer in the JSON checkpoint format.
 type DenseLayer struct {
 	Weights    [][]float64 `json:"weights"`
 	Bias       []float64   `json:"bias"`
 	Activation string      `json:"activation"`
 }
 
+// DenseModel is the full in-memory checkpoint used by the CLI.
 type DenseModel struct {
 	InputSize int          `json:"input_size"`
 	Layers    []DenseLayer `json:"layers"`
 }
 
+// ModelOutput contains the policy distribution and scalar value head.
 type ModelOutput struct {
 	Policy [Columns]float64
 	Value  float64
 }
 
+// LoadDenseModel reads and validates one JSON checkpoint from disk.
 func LoadDenseModel(path string) (*DenseModel, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -81,6 +87,7 @@ func LoadDenseModel(path string) (*DenseModel, error) {
 	return &model, nil
 }
 
+// SaveDenseModel validates and writes one JSON checkpoint to disk.
 func SaveDenseModel(path string, model *DenseModel) error {
 	if err := model.Validate(); err != nil {
 		return err
@@ -92,6 +99,7 @@ func SaveDenseModel(path string, model *DenseModel) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
+// NewDenseModel creates a new randomly initialized dense network.
 func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
 	if rng == nil {
 		rng = rand.New(rand.NewSource(1))
@@ -131,6 +139,7 @@ func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
 	}
 }
 
+// Validate checks that the model shape and activations are internally consistent.
 func (m *DenseModel) Validate() error {
 	if m == nil || m.InputSize <= 0 || len(m.Layers) == 0 {
 		return ErrInvalidModel
@@ -162,6 +171,7 @@ func (m *DenseModel) Validate() error {
 	return nil
 }
 
+// Predict runs one forward pass over an encoded input state.
 func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	if err := m.Validate(); err != nil {
 		return ModelOutput{}, err
@@ -195,6 +205,7 @@ func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	}, nil
 }
 
+// predictBoard handles both model-backed and uniform fallback prediction.
 func predictBoard(model *DenseModel, board Board, perspective Player) (ModelOutput, error) {
 	if model == nil {
 		mask := board.LegalMoveMask()
@@ -218,6 +229,7 @@ func predictBoard(model *DenseModel, board Board, perspective Player) (ModelOutp
 	return model.Predict(encodeBoard(board, perspective))
 }
 
+// isSupportedActivation reports whether one activation name is understood.
 func isSupportedActivation(name string) bool {
 	switch name {
 	case "", "linear", "relu", "tanh":
@@ -227,6 +239,7 @@ func isSupportedActivation(name string) bool {
 	}
 }
 
+// applyActivation evaluates one scalar activation function.
 func applyActivation(value float64, activation string) float64 {
 	switch activation {
 	case "", "linear":
@@ -243,6 +256,7 @@ func applyActivation(value float64, activation string) float64 {
 	}
 }
 
+// softmax normalizes policy logits into a probability distribution.
 func softmax(logits [Columns]float64) [Columns]float64 {
 	var out [Columns]float64
 	maxLogit := logits[0]
