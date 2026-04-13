@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"math/rand"
 	"os"
 )
 
@@ -34,6 +35,57 @@ func LoadDenseModel(path string) (*DenseModel, error) {
 	return &model, nil
 }
 
+func SaveDenseModel(path string, model *DenseModel) error {
+	if err := model.Validate(); err != nil {
+		return err
+	}
+
+	data, err := json.MarshalIndent(model, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
+	if rng == nil {
+		rng = rand.New(rand.NewSource(1))
+	}
+
+	sizes := make([]int, 0, len(hidden)+2)
+	sizes = append(sizes, inputSize)
+	sizes = append(sizes, hidden...)
+	sizes = append(sizes, Columns+1)
+
+	layers := make([]DenseLayer, 0, len(sizes)-1)
+	for i := 0; i < len(sizes)-1; i++ {
+		outSize := sizes[i+1]
+		inSize := sizes[i]
+		layer := DenseLayer{
+			Weights:    make([][]float64, outSize),
+			Bias:       make([]float64, outSize),
+			Activation: "relu",
+		}
+		if i == len(sizes)-2 {
+			layer.Activation = "linear"
+		}
+
+		scale := math.Sqrt(2.0 / float64(inSize+outSize))
+		for row := 0; row < outSize; row++ {
+			layer.Weights[row] = make([]float64, inSize)
+			for column := 0; column < inSize; column++ {
+				layer.Weights[row][column] = (rng.Float64()*2 - 1) * scale
+			}
+		}
+		layers = append(layers, layer)
+	}
+
+	return &DenseModel{
+		InputSize: inputSize,
+		Layers:    layers,
+	}
+}
+
 func (m *DenseModel) Validate() error {
 	if m == nil {
 		return ErrInvalidModel
@@ -56,6 +108,11 @@ func (m *DenseModel) Validate() error {
 			}
 		}
 		inputSize = len(layer.Bias)
+	}
+
+	last := m.Layers[len(m.Layers)-1]
+	if last.Activation != "" && last.Activation != "linear" {
+		return ErrInvalidModel
 	}
 
 	if inputSize != Columns+1 {
