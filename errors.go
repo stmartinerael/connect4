@@ -10,4 +10,5 @@ var (
 	ErrNoLegalMoves   = errors.New("connect4: no legal moves available")
 	ErrIllegalMove    = errors.New("connect4: illegal move")
 	ErrAgentCancelled = errors.New("connect4: agent cancelled")
+	ErrReplayEmpty    = errors.New("connect4: replay buffer is empty")
 )
