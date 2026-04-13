@@ -6,7 +6,7 @@ import (
 	"math/rand"
 )
 
-// runTrain executes the dense-model training command.
+// runTrain runs the dense-model training command.
 func runTrain(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("train", stderr, "Train or update a dense model from replay samples.")
 	input := fs.String("replay", defaultReplayFile, "input replay file")

@@ -14,14 +14,14 @@ type TrainConfig struct {
 	Progress     *Progress
 }
 
-// EpochMetrics captures the aggregate losses for one epoch.
+// EpochMetrics captures the average losses for one epoch.
 type EpochMetrics struct {
 	PolicyLoss float64
 	ValueLoss  float64
 	Samples    int
 }
 
-// normalized fills in any unset training defaults.
+// normalized fills in any missing training settings.
 func (c TrainConfig) normalized() TrainConfig {
 	out := c
 	if out.Epochs <= 0 {
@@ -87,7 +87,7 @@ func trainModel(ctx context.Context, model *DenseModel, samples []TrainingSample
 	return metrics, nil
 }
 
-// trainSample performs one SGD update and reports the pre-update losses.
+// trainSample performs one gradient-step update and reports the pre-update losses.
 func trainSample(model *DenseModel, sample TrainingSample, learningRate float64) (float64, float64, error) {
 	input, err := encodedFloats(sample.State, model.InputSize)
 	if err != nil {
@@ -123,7 +123,7 @@ func trainSample(model *DenseModel, sample TrainingSample, learningRate float64)
 	return policyLoss, valueLoss, nil
 }
 
-// forwardDenseModel returns both layer inputs and activations for backpropagation.
+// forwardDenseModel returns each layer input and output for backpropagation.
 func forwardDenseModel(model *DenseModel, input []float64) ([][]float64, [][]float64) {
 	layerInputs := make([][]float64, len(model.Layers))
 	layerOutputs := make([][]float64, len(model.Layers))
@@ -154,7 +154,7 @@ func outputDelta(size int, policy [Columns]float64, target [Columns]float64, val
 	return delta
 }
 
-// hiddenDelta propagates gradients into the previous hidden layer.
+// hiddenDelta backpropagates gradients into the previous hidden layer.
 func hiddenDelta(model *DenseModel, layerIndex int, delta, inputs []float64, layerOutputs [][]float64) []float64 {
 	if layerIndex == 0 {
 		return nil

@@ -61,7 +61,7 @@ func (b Board) LastMove() (Move, bool) {
 	return b.lastMove, b.hasLast
 }
 
-// At returns the player occupying one cell or NoPlayer out of bounds.
+// At returns the player in one cell or NoPlayer if the position is out of bounds.
 func (b Board) At(row, column int) Player {
 	if row < 0 || row >= Rows || column < 0 || column >= Columns {
 		return NoPlayer

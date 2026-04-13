@@ -8,7 +8,7 @@ import (
 	"os"
 )
 
-// WriteTrainingSamples writes replay samples as JSONL.
+// WriteTrainingSamples writes training samples as JSONL.
 func WriteTrainingSamples(w io.Writer, samples []TrainingSample) error {
 	encoder := json.NewEncoder(w)
 	for _, sample := range samples {
@@ -19,7 +19,7 @@ func WriteTrainingSamples(w io.Writer, samples []TrainingSample) error {
 	return nil
 }
 
-// ReadTrainingSamples reads replay samples from JSONL.
+// ReadTrainingSamples reads training samples from JSONL.
 func ReadTrainingSamples(r io.Reader) ([]TrainingSample, error) {
 	scanner := bufio.NewScanner(r)
 	samples := make([]TrainingSample, 0)
@@ -36,7 +36,7 @@ func ReadTrainingSamples(r io.Reader) ([]TrainingSample, error) {
 	return samples, nil
 }
 
-// WriteTrainingSamplesFile writes replay samples to one file path.
+// WriteTrainingSamplesFile writes training samples to one file path.
 func WriteTrainingSamplesFile(path string, samples []TrainingSample) error {
 	file, err := os.Create(path)
 	if err != nil {
@@ -46,7 +46,7 @@ func WriteTrainingSamplesFile(path string, samples []TrainingSample) error {
 	return WriteTrainingSamples(file, samples)
 }
 
-// ReadTrainingSamplesFile reads replay samples from one file path.
+// ReadTrainingSamplesFile reads training samples from one file path.
 func ReadTrainingSamplesFile(path string) ([]TrainingSample, error) {
 	file, err := os.Open(path)
 	if err != nil {

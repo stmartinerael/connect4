@@ -8,7 +8,7 @@ import (
 
 const progressInterval = 100 * time.Millisecond
 
-// Progress prints human-readable progress updates for one command.
+// Progress prints human-readable status updates for one command.
 type Progress struct {
 	Command string
 	Writer  io.Writer
@@ -18,7 +18,7 @@ type Progress struct {
 	last    time.Time
 }
 
-// NewProgress creates a progress reporter with startup timing initialized.
+// NewProgress creates a progress reporter and records the start time.
 func NewProgress(command string, writer io.Writer, quiet, verbose bool) *Progress {
 	now := time.Now()
 	return &Progress{
@@ -31,12 +31,12 @@ func NewProgress(command string, writer io.Writer, quiet, verbose bool) *Progres
 	}
 }
 
-// Startf prints the first progress line for a command.
+// Startf prints the first status line for a command.
 func (p *Progress) Startf(format string, args ...any) {
 	p.write(true, format, args...)
 }
 
-// Maybef prints a periodic progress line when enough time has passed.
+// Maybef prints a status line when enough time has passed.
 func (p *Progress) Maybef(format string, args ...any) {
 	if p == nil || p.Writer == nil || p.Quiet {
 		return
@@ -51,7 +51,7 @@ func (p *Progress) Finalf(format string, args ...any) {
 	p.write(true, format, args...)
 }
 
-// write is the common formatter behind startup, periodic, and final messages.
+// write formats startup, periodic, and final messages.
 func (p *Progress) write(force bool, format string, args ...any) {
 	if p == nil || p.Writer == nil {
 		return

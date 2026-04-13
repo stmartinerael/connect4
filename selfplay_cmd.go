@@ -6,7 +6,7 @@ import (
 	"math/rand"
 )
 
-// runSelfPlay executes the replay-generation command.
+// runSelfPlay runs the replay-generation command.
 func runSelfPlay(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("selfplay", stderr, "Generate replay samples by self-play.")
 	output := fs.String("out", defaultReplayFile, "output replay path")

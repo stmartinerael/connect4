@@ -6,7 +6,7 @@ import (
 	"math/rand"
 )
 
-// SearchConfig controls Monte Carlo tree search behavior.
+// SearchConfig controls Monte Carlo tree search.
 type SearchConfig struct {
 	Simulations        int
 	PUCT               float64
@@ -17,14 +17,14 @@ type SearchConfig struct {
 	Random             *rand.Rand
 }
 
-// SearchResult is the root policy, value, and visit counts from one search.
+// SearchResult holds the root policy, value, and visit counts from one search.
 type SearchResult struct {
 	Policy [Columns]float64
 	Value  float64
 	Visits [Columns]int
 }
 
-// defaultSearchConfig returns the standard search defaults used across the CLI.
+// defaultSearchConfig returns the default search settings used by the CLI.
 func defaultSearchConfig() SearchConfig {
 	return SearchConfig{
 		Simulations:        128,
@@ -37,7 +37,7 @@ func defaultSearchConfig() SearchConfig {
 	}
 }
 
-// normalized fills in any unset search defaults.
+// normalized fills in any missing search settings.
 func (c SearchConfig) normalized() SearchConfig {
 	out := c
 	if out.Simulations <= 0 {
@@ -89,7 +89,7 @@ func searchPosition(ctx context.Context, root Board, model *DenseModel, config S
 	return node.result(), nil
 }
 
-// searchNode stores one tree node and all edge statistics beneath it.
+// searchNode stores one tree node and the statistics below it.
 type searchNode struct {
 	state        Board
 	expanded     bool
@@ -100,7 +100,7 @@ type searchNode struct {
 	totalVisits  int
 }
 
-// simulate performs one selection-expansion-backup pass.
+// simulate performs one selection, expansion, and backup pass.
 func simulate(ctx context.Context, node *searchNode, model *DenseModel, config SearchConfig, isRoot bool) (float64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -125,7 +125,7 @@ func simulate(ctx context.Context, node *searchNode, model *DenseModel, config S
 	return backupEdge(node, action, childValue), nil
 }
 
-// expandLeaf evaluates a fresh node and seeds its priors.
+// expandLeaf evaluates a new node and seeds its priors.
 func expandLeaf(node *searchNode, model *DenseModel, config SearchConfig, isRoot bool) (float64, error) {
 	prediction, err := predictBoard(model, node.state, node.state.NextPlayer())
 	if err != nil {
@@ -139,7 +139,7 @@ func expandLeaf(node *searchNode, model *DenseModel, config SearchConfig, isRoot
 	return prediction.Value, nil
 }
 
-// ensureChild creates the child node for one action on first use.
+// ensureChild creates the child node for one action the first time it is needed.
 func ensureChild(node *searchNode, action int) (*searchNode, error) {
 	child := node.children[action]
 	if child != nil {
@@ -239,7 +239,7 @@ func normalizePolicy(policy [Columns]float64, mask [Columns]bool) [Columns]float
 	return out
 }
 
-// applyDirichletNoise mixes root noise into the legal-action policy.
+// applyDirichletNoise mixes exploration noise into the root policy.
 func applyDirichletNoise(policy [Columns]float64, mask [Columns]bool, config SearchConfig) [Columns]float64 {
 	noise := sampleDirichlet(mask, config.RootDirichletAlpha, config.Random)
 	var out [Columns]float64

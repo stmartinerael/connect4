@@ -6,7 +6,7 @@ import (
 	"math/rand"
 )
 
-// runPlay executes the interactive local play command.
+// runPlay runs the interactive local play command.
 func runPlay(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := newFlagSet("play", stderr, "Play a local terminal game.")
 	playerOne := fs.String("player1", "human", "controller for player one: "+controllerHelpText)

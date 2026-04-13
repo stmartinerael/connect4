@@ -19,7 +19,7 @@ const (
 	controllerHelpText = "human|random|mcts|model"
 )
 
-// newFlagSet builds one subcommand flag set with consistent help text.
+// newFlagSet creates one command flag set with shared help text.
 func newFlagSet(name string, output io.Writer, description string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(output)
@@ -31,20 +31,20 @@ func newFlagSet(name string, output io.Writer, description string) *flag.FlagSet
 	return fs
 }
 
-// addVerbosityFlags adds the shared quiet/verbose toggles.
+// addVerbosityFlags adds the shared quiet and verbose flags.
 func addVerbosityFlags(fs *flag.FlagSet) (*bool, *bool) {
 	quiet := fs.Bool("quiet", false, "suppress periodic progress output")
 	verbose := fs.Bool("verbose", false, "print more detailed progress output")
 	return quiet, verbose
 }
 
-// printUsage prints the top-level command list.
+// printUsage shows the top-level command list.
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: go run . <command> [flags]")
 	fmt.Fprintln(w, "Commands: play, selfplay, train, eval, predict")
 }
 
-// buildController creates one playable controller from CLI settings.
+// buildController creates one controller from CLI settings.
 func buildController(kind, modelPath string, simulations int, stdin io.Reader, stdout io.Writer, rng *rand.Rand, searchConfig SearchConfig) (*Controller, error) {
 	controller := &Controller{
 		Kind:   kind,
@@ -75,7 +75,7 @@ func buildController(kind, modelPath string, simulations int, stdin io.Reader, s
 	}
 }
 
-// loadModelIfPresent loads a checkpoint only when a path was provided.
+// loadModelIfPresent loads a checkpoint only when the caller provides a path.
 func loadModelIfPresent(path string) (*DenseModel, error) {
 	if path == "" {
 		return nil, nil
@@ -83,7 +83,7 @@ func loadModelIfPresent(path string) (*DenseModel, error) {
 	return LoadDenseModel(path)
 }
 
-// loadOrInitModel reuses a checkpoint or creates a fresh model with the given shape.
+// loadOrInitModel reuses a checkpoint or creates a new model with the given shape.
 func loadOrInitModel(path string, hidden []int, rng *rand.Rand) (*DenseModel, error) {
 	if path != "" {
 		return LoadDenseModel(path)
@@ -92,7 +92,7 @@ func loadOrInitModel(path string, hidden []int, rng *rand.Rand) (*DenseModel, er
 	return NewDenseModel(len(encoded.Data), hidden, rng), nil
 }
 
-// parseHiddenSizes validates a comma-separated hidden-layer specification.
+// parseHiddenSizes validates a comma-separated hidden-layer list such as 64,64.
 func parseHiddenSizes(raw string) ([]int, error) {
 	if strings.TrimSpace(raw) == "" {
 		return []int{64, 64}, nil
@@ -110,7 +110,7 @@ func parseHiddenSizes(raw string) ([]int, error) {
 	return sizes, nil
 }
 
-// boardFromMoves replays a comma-separated move list into a board.
+// boardFromMoves replays a comma-separated move list such as 3,3,2,4.
 func boardFromMoves(raw string) (Board, error) {
 	board := NewBoard()
 	if strings.TrimSpace(raw) == "" {
@@ -152,7 +152,7 @@ func renderBoard(board Board) string {
 	return out.String()
 }
 
-// ensureArtifactDir creates the parent directory for an output artifact.
+// ensureArtifactDir creates the parent directory for one output file.
 func ensureArtifactDir(path string) error {
 	return os.MkdirAll(filepath.Dir(path), 0o755)
 }

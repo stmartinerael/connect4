@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Controller is one concrete way to choose moves during play, search, or evaluation.
+// Controller chooses moves during play, search, or evaluation.
 type Controller struct {
 	Kind   string
 	Model  *DenseModel
@@ -20,12 +20,12 @@ type Controller struct {
 	Output io.Writer
 }
 
-// SelectMove routes to the controller's concrete move-selection strategy.
+// SelectMove chooses a move using the controller's current strategy.
 func (c *Controller) SelectMove(ctx context.Context, board Board) (int, error) {
 	return c.selectMove(ctx, board, nil, "")
 }
 
-// selectMove routes to the controller's concrete move-selection strategy with optional progress.
+// selectMove chooses a move and optionally reports search progress.
 func (c *Controller) selectMove(ctx context.Context, board Board, progress *Progress, progressLabel string) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -49,7 +49,7 @@ func (c *Controller) selectMove(ctx context.Context, board Board, progress *Prog
 	}
 }
 
-// selectHumanMove reads moves from stdin until it gets a legal column.
+// selectHumanMove reads columns from stdin until it gets a legal move.
 func (c *Controller) selectHumanMove(ctx context.Context, board Board) (int, error) {
 	if c.Input == nil {
 		return 0, ErrNoAgent
@@ -91,7 +91,7 @@ func (c *Controller) selectHumanMove(ctx context.Context, board Board) (int, err
 	}
 }
 
-// selectRandomMove chooses uniformly from the currently legal moves.
+// selectRandomMove chooses uniformly from the legal moves.
 func (c *Controller) selectRandomMove(board Board) (int, error) {
 	moves := board.LegalMoves()
 	if len(moves) == 0 {
@@ -101,7 +101,7 @@ func (c *Controller) selectRandomMove(board Board) (int, error) {
 	return moves[rng.Intn(len(moves))], nil
 }
 
-// selectModelMove uses the model policy directly without tree search.
+// selectModelMove uses the model policy directly, without tree search.
 func (c *Controller) selectModelMove(board Board) (int, error) {
 	prediction, err := predictBoard(c.Model, board, board.NextPlayer())
 	if err != nil {
@@ -110,7 +110,7 @@ func (c *Controller) selectModelMove(board Board) (int, error) {
 	return chooseAction(prediction.Policy, board.LegalMoveMask(), c.random(), false)
 }
 
-// random returns the controller RNG, creating a deterministic default if needed.
+// random returns the controller RNG and creates a deterministic default if needed.
 func (c *Controller) random() *rand.Rand {
 	if c.Random == nil {
 		c.Random = rand.New(rand.NewSource(1))
@@ -118,7 +118,7 @@ func (c *Controller) random() *rand.Rand {
 	return c.Random
 }
 
-// playGame runs a full game between two controllers.
+// playGame runs one full game between two controllers.
 func playGame(ctx context.Context, one *Controller, two *Controller) (Board, error) {
 	board := NewBoard()
 	for !board.IsTerminal() {

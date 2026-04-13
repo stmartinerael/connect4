@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// runEval executes the controller-vs-controller evaluation command.
+// runEval runs the controller-vs-controller evaluation command.
 func runEval(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("eval", stderr, "Evaluate two controllers against each other.")
 	playerOne := fs.String("player1", "mcts", "controller for player one: "+controllerHelpText)

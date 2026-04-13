@@ -5,7 +5,7 @@ import (
 	"io"
 )
 
-// runPredict executes the model inspection command for one board position.
+// runPredict inspects model output for one board position.
 func runPredict(args []string, stdout, stderr io.Writer) error {
 	fs := newFlagSet("predict", stderr, "Inspect policy/value output for a position.")
 	modelPath := fs.String("model", "", "model path")

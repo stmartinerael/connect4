@@ -139,7 +139,7 @@ func NewDenseModel(inputSize int, hidden []int, rng *rand.Rand) *DenseModel {
 	}
 }
 
-// Validate checks that the model shape and activations are internally consistent.
+// Validate checks that the model shape and activations match the expected output size.
 func (m *DenseModel) Validate() error {
 	if m == nil || m.InputSize <= 0 || len(m.Layers) == 0 {
 		return ErrInvalidModel
@@ -171,7 +171,7 @@ func (m *DenseModel) Validate() error {
 	return nil
 }
 
-// Predict runs one forward pass over an encoded input state.
+// Predict runs one forward pass over an encoded board position.
 func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	if err := m.Validate(); err != nil {
 		return ModelOutput{}, err
@@ -184,7 +184,7 @@ func (m *DenseModel) Predict(encoded EncodedState) (ModelOutput, error) {
 	return decodeModelOutput(outputs[len(outputs)-1]), nil
 }
 
-// predictBoard handles both model-backed and uniform fallback prediction.
+// predictBoard returns model output when a model exists, or a uniform policy otherwise.
 func predictBoard(model *DenseModel, board Board, perspective Player) (ModelOutput, error) {
 	if model == nil {
 		mask := board.LegalMoveMask()

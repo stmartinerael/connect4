@@ -6,7 +6,7 @@ import (
 	"os"
 )
 
-// main runs the CLI and exits with a non-zero status on failure.
+// main runs the CLI and exits with status 1 if a command fails.
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -14,7 +14,7 @@ func main() {
 	}
 }
 
-// run dispatches a parsed command line to a single subcommand handler.
+// run sends a parsed command line to the matching subcommand.
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		printUsage(stdout)

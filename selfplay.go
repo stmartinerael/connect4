@@ -5,7 +5,7 @@ import (
 	"math/rand"
 )
 
-// TrainingSample is one supervised learning sample generated from self-play.
+// TrainingSample is one supervised learning sample from self-play.
 type TrainingSample struct {
 	State        EncodedState     `json:"state"`
 	PolicyTarget [Columns]float64 `json:"policy_target"`
@@ -13,7 +13,7 @@ type TrainingSample struct {
 	Player       Player           `json:"player"`
 }
 
-// Episode is one completed self-play game plus its samples.
+// Episode is one complete self-play game and the samples it produced.
 type Episode struct {
 	Samples []TrainingSample
 	Result  Result
@@ -26,7 +26,7 @@ type SelfPlayConfig struct {
 	Progress *Progress
 }
 
-// defaultSelfPlayConfig returns the standard self-play defaults.
+// defaultSelfPlayConfig returns the default self-play settings.
 func defaultSelfPlayConfig() SelfPlayConfig {
 	search := defaultSearchConfig()
 	search.EnableRootNoise = true
@@ -36,7 +36,7 @@ func defaultSelfPlayConfig() SelfPlayConfig {
 	}
 }
 
-// normalized fills in any unset self-play defaults.
+// normalized fills in any missing self-play settings.
 func (c SelfPlayConfig) normalized() SelfPlayConfig {
 	out := c
 	if out.Games <= 0 {
@@ -46,7 +46,7 @@ func (c SelfPlayConfig) normalized() SelfPlayConfig {
 	return out
 }
 
-// playSelfGame generates one full self-play game and labels each sample at the end.
+// playSelfGame plays one self-play game and labels each sample after the game ends.
 func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig) (Episode, error) {
 	config = config.normalized()
 	board := NewBoard()
@@ -93,7 +93,7 @@ func playSelfGame(ctx context.Context, model *DenseModel, config SelfPlayConfig)
 	}, nil
 }
 
-// generateSelfPlay runs multiple self-play games and concatenates the samples.
+// generateSelfPlay runs several self-play games and joins their samples.
 func generateSelfPlay(ctx context.Context, model *DenseModel, config SelfPlayConfig) ([]TrainingSample, error) {
 	config = config.normalized()
 	all := make([]TrainingSample, 0, config.Games*Rows*Columns)

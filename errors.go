@@ -2,7 +2,7 @@ package main
 
 import "errors"
 
-// Package-wide errors keep CLI messages and tests consistent.
+// Package-wide errors keep command messages and tests consistent.
 var (
 	ErrGameFinished      = errors.New("connect4: game already finished")
 	ErrInvalidColumn     = errors.New("connect4: invalid column")
