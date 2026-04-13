@@ -1,11 +1,12 @@
 # Connect4 Training Program
 
-This repository is a single Go program for playing Connect Four, generating self-play data, and training a small model from that data.
+This repository is a single Go program for playing Connect Four, generating self-play data, training a small model, and running repeated training rounds until progress stalls.
 
 It can:
 - play games in the terminal
 - generate replay data
 - train a model from saved games
+- run iterative training rounds with promotion and stopping rules
 - compare two controllers
 - inspect what a model thinks about one position
 
@@ -17,13 +18,7 @@ Run this:
 ./doit
 ```
 
-That script will:
-1. generate self-play data
-2. train a first model
-3. test that model
-4. generate more data with that model
-5. train a second model
-6. compare the two models
+That script runs the `autotrain` command with practical defaults. It will keep generating data, training candidates, and comparing them to the current best model until it stops seeing enough improvement.
 
 All output files go in `artifacts/`.
 
@@ -39,6 +34,12 @@ Train a model from replay data:
 
 ```sh
 go run . train -replay artifacts/selfplay.jsonl -out artifacts/model.json -epochs 5 -hidden 64,64
+```
+
+Run the full iterative training loop:
+
+```sh
+go run . autotrain -artifacts artifacts -rounds 10 -max-failed-promotions 3
 ```
 
 Inspect a model on one position:
@@ -65,7 +66,13 @@ Commands print progress by default. Add `-quiet` if you only want the final summ
 
 - Replay data is written as JSONL.
 - Model checkpoints are written as JSON.
-- Generated files live in `artifacts/`.
+- Iterative training runs live in `artifacts/runs/`.
+- `artifacts/best.json` points to the current champion.
+- `artifacts/latest.json` points to the newest run.
+
+## Model Notes
+
+See [MODEL.md](MODEL.md) for a plain-English description of the board encoding, network output, training targets, and the `autotrain` loop.
 
 ## Tests
 

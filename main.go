@@ -26,6 +26,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return runPlay(args[1:], stdin, stdout, stderr)
 	case "selfplay":
 		return runSelfPlay(args[1:], stdout, stderr)
+	case "autotrain":
+		return runAutoTrainCommand(args[1:], stdout, stderr)
 	case "train":
 		return runTrain(args[1:], stdout, stderr)
 	case "eval":

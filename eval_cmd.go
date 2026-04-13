@@ -3,8 +3,6 @@ package main
 import (
 	"context"
 	"io"
-	"math/rand"
-	"strings"
 )
 
 // runEval runs the controller-vs-controller evaluation command.
@@ -24,34 +22,39 @@ func runEval(args []string, stdout, stderr io.Writer) error {
 
 	progress := NewProgress("eval", stdout, *quiet, *verbose)
 	progress.Startf("starting games=%d player1=%s player2=%s simulations=%d seed=%d", *games, *playerOne, *playerTwo, *simulations, *seed)
-
-	rng := rand.New(rand.NewSource(*seed))
-	wins := map[Player]int{}
-	draws := 0
 	searchConfig := defaultSearchConfig()
 	searchConfig.EnableRootNoise = false
-	for index := 0; index < *games; index++ {
-		progress.Maybef("game %d/%d", index+1, *games)
-		one, err := buildController(*playerOne, *modelOne, *simulations, strings.NewReader(""), io.Discard, rand.New(rand.NewSource(rng.Int63())), searchConfig)
-		if err != nil {
-			return err
-		}
-		two, err := buildController(*playerTwo, *modelTwo, *simulations, strings.NewReader(""), io.Discard, rand.New(rand.NewSource(rng.Int63())), searchConfig)
-		if err != nil {
-			return err
-		}
-		board, err := playGame(context.Background(), one, two)
-		if err != nil {
-			return err
-		}
-		if board.Result().Status == StatusDraw {
-			draws++
-		} else {
-			wins[board.Winner()]++
-		}
-		progress.Maybef("score player1=%d player2=%d draws=%d", wins[PlayerOne], wins[PlayerTwo], draws)
+	player1Model, err := loadModelIfPresent(*modelOne)
+	if err != nil {
+		return err
+	}
+	player2Model, err := loadModelIfPresent(*modelTwo)
+	if err != nil {
+		return err
+	}
+	searchConfig.Simulations = *simulations
+	summary, err := evaluateMatchup(context.Background(), EvalConfig{
+		Player1Kind:  *playerOne,
+		Player2Kind:  *playerTwo,
+		Player1Model: player1Model,
+		Player2Model: player2Model,
+		Games:        *games,
+		Search:       searchConfig,
+		Seed:         *seed,
+		Progress:     progress,
+	})
+	if err != nil {
+		return err
 	}
 
-	progress.Finalf("games=%d player1=%d player2=%d draws=%d", *games, wins[PlayerOne], wins[PlayerTwo], draws)
+	progress.Finalf(
+		"games=%d player1=%d player2=%d draws=%d score_rate=%.3f non_draw_win_rate=%.3f",
+		summary.Games,
+		summary.Player1Wins,
+		summary.Player2Wins,
+		summary.Draws,
+		summary.ScoreRate,
+		summary.NonDrawRate,
+	)
 	return nil
 }

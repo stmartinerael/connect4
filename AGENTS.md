@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-This repository is one Go program, not a reusable library. The root package is `main`. Core board rules live in `board.go`, search in `mcts.go`, model inference in `model.go`, training in `trainer.go`, self-play in `selfplay.go`, replay I/O in `replay.go`, and command handling in `main.go` plus the `*_cmd.go` files. Tests live at the repo root and should check program behavior.
+This repository is one Go program, not a reusable library. The root package is `main`. Core board rules live in `board.go`, search in `mcts.go`, model inference in `model.go`, training in `trainer.go`, self-play in `selfplay.go`, iterative training in `autotrain.go`, replay I/O in `replay.go`, and command handling in `main.go` plus the `*_cmd.go` files. Tests live at the repo root and should check program behavior.
 
 Keep new files in the repo root unless there is a real need for a subpackage. Prefer concrete program code over extra abstraction layers.
 
@@ -10,7 +10,8 @@ Keep new files in the repo root unless there is a real need for a subpackage. Pr
 - `go test ./...`: run the full test suite.
 - `GOCACHE=$(pwd)/.gocache go test ./...`: run tests with a local cache when the default cache path is not writable.
 - `go run . help`: show the available commands.
-- `./doit`: run the recommended self-play, train, and eval workflow.
+- `go run . autotrain -artifacts artifacts`: run the iterative self-play, train, and evaluation loop.
+- `./doit`: run the recommended iterative training workflow.
 
 CLI commands should print a startup line right away and regular progress during longer work. Use `-quiet` only when you want the final summary.
 

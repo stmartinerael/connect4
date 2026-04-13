@@ -1,2 +1,5 @@
 .gocache/
 .codex
+artifacts/
+*.swp
+cover.out

@@ -7,57 +7,20 @@ cd "${ROOT_DIR}"
 
 mkdir -p artifacts
 
-echo "==> Generating self-play samples"
-go run . selfplay \
-  -out artifacts/selfplay.jsonl \
-  -games 500 \
+echo "==> Running iterative training"
+go run . autotrain \
+  -artifacts artifacts \
+  -rounds 10 \
+  -max-failed-promotions 3 \
+  -eval-games 40 \
+  -baseline-games 20 \
+  -warmup-rounds 5 \
+  -top-k 3 \
+  -games-per-round 200 \
   -simulations 128 \
-  -seed 1
-
-echo "==> Training initial model"
-go run . train \
-  -replay artifacts/selfplay.jsonl \
-  -out artifacts/model-v1.json \
-  -epochs 10 \
+  -epochs 5 \
   -hidden 64,64 \
   -lr 0.02 \
   -seed 1
-
-echo "==> Evaluating initial model against random baseline"
-go run . eval \
-  -player1 mcts \
-  -player2 random \
-  -model1 artifacts/model-v1.json \
-  -games 100 \
-  -simulations 128 \
-  -seed 1
-
-echo "==> Generating second-round self-play with the trained model"
-go run . selfplay \
-  -out artifacts/selfplay-v2.jsonl \
-  -games 500 \
-  -simulations 128 \
-  -model artifacts/model-v1.json \
-  -seed 2
-
-echo "==> Training second model checkpoint"
-go run . train \
-  -replay artifacts/selfplay-v2.jsonl \
-  -model artifacts/model-v1.json \
-  -out artifacts/model-v2.json \
-  -epochs 10 \
-  -hidden 64,64 \
-  -lr 0.01 \
-  -seed 2
-
-echo "==> Comparing model-v2 against model-v1"
-go run . eval \
-  -player1 mcts \
-  -player2 mcts \
-  -model1 artifacts/model-v2.json \
-  -model2 artifacts/model-v1.json \
-  -games 100 \
-  -simulations 128 \
-  -seed 3
 
 echo "==> Done"

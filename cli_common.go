@@ -41,11 +41,20 @@ func addVerbosityFlags(fs *flag.FlagSet) (*bool, *bool) {
 // printUsage shows the top-level command list.
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: go run . <command> [flags]")
-	fmt.Fprintln(w, "Commands: play, selfplay, train, eval, predict")
+	fmt.Fprintln(w, "Commands: play, selfplay, autotrain, train, eval, predict")
 }
 
 // buildController creates one controller from CLI settings.
 func buildController(kind, modelPath string, simulations int, stdin io.Reader, stdout io.Writer, rng *rand.Rand, searchConfig SearchConfig) (*Controller, error) {
+	model, err := loadModelIfPresent(modelPath)
+	if err != nil {
+		return nil, err
+	}
+	return buildControllerWithModel(kind, model, simulations, stdin, stdout, rng, searchConfig)
+}
+
+// buildControllerWithModel creates one controller when the caller already has a model in memory.
+func buildControllerWithModel(kind string, model *DenseModel, simulations int, stdin io.Reader, stdout io.Writer, rng *rand.Rand, searchConfig SearchConfig) (*Controller, error) {
 	controller := &Controller{
 		Kind:   kind,
 		Search: searchConfig,
@@ -61,12 +70,8 @@ func buildController(kind, modelPath string, simulations int, stdin io.Reader, s
 	case "human", "random":
 		return controller, nil
 	case "model", "mcts":
-		if modelPath == "" && kind == "model" {
+		if model == nil && kind == "model" {
 			return nil, fmt.Errorf("%s controller requires -model", kind)
-		}
-		model, err := loadModelIfPresent(modelPath)
-		if err != nil {
-			return nil, err
 		}
 		controller.Model = model
 		return controller, nil
